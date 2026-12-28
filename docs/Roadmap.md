@@ -2,7 +2,7 @@
 
 ## Status pengembangan
 
-Compiler utama masih menggunakan C++20 di Linux x86-64. Seed baru dapat menerjemahkan subsetnya sendiri melalui C++20. Status pengembangan dan versi rilis dicatat terpisah.
+Compiler utama masih menggunakan C++20. Backend ELF langsung tersedia di Linux x86-64. Seed baru dapat menerjemahkan subsetnya sendiri melalui C++20. Status pengembangan dan versi rilis dicatat terpisah.
 
 | Tahap | Bukti yang tersedia | Pekerjaan yang tersisa |
 |---|---|---|
@@ -12,7 +12,7 @@ Compiler utama masih menggunakan C++20 di Linux x86-64. Seed baru dapat menerjem
 | alpha.8 | [API lokal, routing, middleware, JSON bertipe, template, SQLite, migrasi, CRUD record](Web.md), [HTTPS, autentikasi bearer dan WebSocket](Transport.md), [relasi SQLite dan adaptor PostgreSQL serta MySQL](Databases.md) | Uji server PostgreSQL dan MySQL nyata, dukungan native |
 | alpha.9.1 | Linux x86-64 dan [44 kasus Core WebAssembly di Node.js](WebAssembly.md) | Perluas runtime Wasm dan tes browser |
 | alpha.9.2 | [CLI portabel](Portable.md) lulus di Linux x86-64, Linux ARM64 dan Windows x64 | Backend native untuk aplikasi ARM64 dan Windows |
-| alpha.9.3 | Belum terverifikasi | macOS Intel dan ARM, Android |
+| alpha.9.3 | [macOS Intel dan Android x86-64](Portable.md) lulus, build Android ARM64 berhasil | Verifikasi Apple Silicon dan eksekusi perangkat Android ARM64 |
 | beta | Seed mencapai hasil yang sama selama tiga generasi | Bootstrap seluruh compiler, runtime, dan pengelola paket dengan Orku |
 | 1.0 | Draf Core dan pengujian otomatis | Bekukan spesifikasi dan ABI, verifikasi kompatibilitas, audit stabilitas, ukur performa dan memori, uji instalasi bersih dan artefak distribusi |
 
