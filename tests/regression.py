@@ -43,6 +43,7 @@ add('comment', 'out "//test" // comment', '//test\n')
 add('cyclic', 'type A { item [A] }', '', 2, 'E202')
 add('type-error-unused', 'x(a: Int): Int -> false', '', 2, 'E200')
 
-results = [test(c, m) for c in cases for m in ('check', 'run')]
-print(f'{sum(results)}/{len(results)} extra checks passed ({len(cases)} programs)')
-raise SystemExit(not all(results))
+if __name__ == "__main__":
+    results = [test(c, m) for c in cases for m in ('check', 'run')]
+    print(f'{sum(results)}/{len(results)} extra checks passed ({len(cases)} programs)')
+    raise SystemExit(not all(results))
