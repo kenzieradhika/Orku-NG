@@ -65,7 +65,7 @@ struct X64 {
         image.insert(image.end(),_binary_build_runtime_bin_start,_binary_build_runtime_bin_end);
         size_t entry=image.size();
         bytes({0x45,0x31,0xe4}); // xor r12d,r12d
-        Ins start{Enter,{-1,0,0,0,(unsigned long)p.at(0).slots,nullptr,1,1},0,{}};
+        Ins start{Enter,{-1,0,0,0,(unsigned long)p.at(0).slots,nullptr,1,1,-1},0,{}};
         primitive(Enter,start);
         bytes({0x49,0x89,0xc4});
         for(fn=0;fn<int(p.size());++fn){

@@ -1,5 +1,6 @@
 #pragma once
 #include "value.hpp"
+#include <filesystem>
 
 struct Binding { Value val; bool fixed=false,constant=false; };
 using Env=map<string,Binding>;
@@ -26,7 +27,7 @@ struct Engine {
     void bind(Env& env,Token t,Value v,bool fixed=false,bool isConst=false){
         string s=t.s;
         if(!isConst&&isupper(s[0])) fail(t,"E010","Nama nilai harus dimulai huruf kecil atau _");
-        if(env.count(s)||functions.count(s)||records.count(s)||modules.count(s)||s=="len"||s=="int"||
+        if(env.count(s)||functions.count(s)||records.count(s)||modules.count(s)||s=="len"||s=="int"||s=="str"||
            integers.count(canonical(s))||primitives.count(canonical(s))) fail(t,"E102","Nama sudah dipakai "+s);
         require(v.type!="Unit",t);
         env.emplace(s,Binding{move(v),fixed,isConst});
@@ -72,18 +73,138 @@ struct Engine {
         return {"String",0,r};
     }
     Value builtin(string name,Token t,const vector<Value>& args){
-        if(name!="math.min"&&name!="math.max"&&name!="math.abs"&&name!="file.read"&&name!="len"&&name!="int")
-            fail(t,"E101","Fungsi tidak ditemukan "+name);
+        static const set<string> known={"math.min","math.max","math.abs","math.gcd","math.lcm",
+            "math.sign","file.read","file.write","file.append","file.exists","text.trim",
+            "text.upper","text.lower","text.contains","text.starts","text.ends","text.split",
+            "text.join","text.replace","time.now","time.monotonic","len","int","str"};
+        if(!known.count(name)) fail(t,"E101","Fungsi tidak ditemukan "+name);
+        if(name=="time.now"||name=="time.monotonic"){
+            require(args.empty(),t);
+            if(checking) return Value("Int");
+            long long ms;
+            if(name=="time.now")
+                ms=chrono::duration_cast<chrono::milliseconds>(
+                    chrono::system_clock::now().time_since_epoch()).count();
+            else
+                ms=chrono::duration_cast<chrono::milliseconds>(
+                    chrono::steady_clock::now().time_since_epoch()).count();
+            return checked(t,"Int",(Wide)ms);
+        }
         require(!args.empty(),t);
         auto& a=args[0];
         if(name=="math.min"||name=="math.max"){
             require(args.size()==2&&a.type=="Int"&&args[1].type=="Int",t);
             return {"Int",name=="math.min"?min(a.n,args[1].n):max(a.n,args[1].n)};
         }
+        if(name=="math.gcd"||name=="math.lcm"){
+            require(args.size()==2&&a.type=="Int"&&args[1].type=="Int",t);
+            if(checking) return Value("Int");
+            auto mag=[](Wide n)->unsigned __int128{return n<0?(unsigned __int128)(-n):(unsigned __int128)n;};
+            auto x=mag(a.n),y=mag(args[1].n),u=x,v=y;
+            while(v){auto r=u%v;u=v;v=r;}
+            if(name=="math.gcd") return checked(t,"Int",(Wide)u);
+            if(!x||!y) return {"Int",0};
+            auto product=(x/u)*y;
+            if(product>=((unsigned __int128)1<<63)) fail(t,"R302","Overflow lcm");
+            return {"Int",(Wide)product};
+        }
+        if(name=="math.sign"){
+            require(args.size()==1&&a.type=="Int",t);
+            return checking?Value("Int"):Value("Int",a.n<0?-1:a.n>0?1:0);
+        }
+        if(name=="text.contains"||name=="text.starts"||name=="text.ends"){
+            require(args.size()==2&&a.type=="String"&&args[1].type=="String",t);
+            if(checking) return Value("Bool");
+            auto& b=args[1].str;
+            bool r=name=="text.contains"?a.str.find(b)!=string::npos:
+                   name=="text.starts"?a.str.size()>=b.size()&&a.str.compare(0,b.size(),b)==0:
+                   a.str.size()>=b.size()&&a.str.compare(a.str.size()-b.size(),b.size(),b)==0;
+            return {"Bool",r};
+        }
+        if(name=="text.split"){
+            require(args.size()==2&&a.type=="String"&&args[1].type=="String",t);
+            Value v("[String]");
+            if(checking) return v;
+            if(args[1].str.empty()){v.failed=true;return v;}
+            size_t pos=0;
+            while(true){
+                auto next=a.str.find(args[1].str,pos);
+                if(next==string::npos){v.items.emplace_back("String",0,a.str.substr(pos));break;}
+                v.items.emplace_back("String",0,a.str.substr(pos,next-pos));
+                pos=next+args[1].str.size();
+            }
+            return v;
+        }
+        if(name=="text.join"){
+            require(args.size()==2&&isList(a.type)&&inner(a.type)=="String"&&args[1].type=="String",t);
+            if(checking) return Value("String");
+            string r;
+            for(size_t i=0;i<a.items.size();++i){if(i) r+=args[1].str;r+=a.items[i].str;}
+            return {"String",0,move(r)};
+        }
+        if(name=="text.replace"){
+            require(args.size()==3&&a.type=="String"&&args[1].type=="String"&&args[2].type=="String",t);
+            if(checking) return Value("String");
+            auto& old=args[1].str;auto& fresh=args[2].str;
+            if(old.empty()) return {"String",0,a.str};
+            string r;
+            size_t pos=0;
+            while(true){
+                auto next=a.str.find(old,pos);
+                if(next==string::npos){r.append(a.str,pos,string::npos);break;}
+                r.append(a.str,pos,next-pos);r+=fresh;pos=next+old.size();
+            }
+            return {"String",0,move(r)};
+        }
+        if(name=="text.trim"||name=="text.upper"||name=="text.lower"){
+            require(args.size()==1&&a.type=="String",t);
+            if(checking) return Value("String");
+            string r=a.str;
+            if(name=="text.trim"){
+                auto ws=[](unsigned char c){return c==' '||c=='\t'||c=='\n'||c=='\r'||c=='\v'||c=='\f';};
+                size_t i=0,j=r.size();
+                while(i<j&&ws((unsigned char)r[i])) ++i;
+                while(j>i&&ws((unsigned char)r[j-1])) --j;
+                return {"String",0,r.substr(i,j-i)};
+            }
+            for(auto& c:r){
+                unsigned char u=(unsigned char)c;
+                if(name=="text.upper"&&u>='a'&&u<='z') c=char(u-32);
+                else if(name=="text.lower"&&u>='A'&&u<='Z') c=char(u+32);
+            }
+            return {"String",0,move(r)};
+        }
+        if(name=="file.write"||name=="file.append"){
+            require(args.size()==2&&a.type=="String"&&args[1].type=="String",t);
+            Value v("Bool");
+            if(!checking){
+                if(a.str.find('\0')!=string::npos){v.failed=true;return v;}
+                ofstream f(a.str,ios::binary|(name=="file.append"?ios::app:ios::trunc));
+                if(!f) v.failed=true;
+                else{
+                    f.write(args[1].str.data(),(streamsize)args[1].str.size());
+                    f.close();
+                    if(f.fail()) v.failed=true;else v.n=1;
+                }
+            }
+            return v;
+        }
+        if(name=="file.exists"){
+            require(args.size()==1&&a.type=="String",t);
+            if(checking) return Value("Bool");
+            if(a.str.find('\0')!=string::npos) return {"Bool",false};
+            error_code ec;
+            return {"Bool",std::filesystem::exists(std::filesystem::path(a.str),ec)&&!ec};
+        }
         require(args.size()==1,t);
         if(name=="math.abs"){
             require(a.type=="Int",t);
             return checking?Value("Int"):checked(t,"Int",a.n<0?-a.n:a.n);
+        }
+        if(name=="str"){
+            require(integers.count(a.type)||a.type=="Float"||a.type=="Bool"||
+                    a.type=="String"||a.type=="Duration",t);
+            return checking?Value("String"):Value("String",0,display(a,t));
         }
         if(name=="len"){
             if(isList(a.type)) return {"Int",(Wide)a.items.size()};
@@ -175,7 +296,7 @@ struct Engine {
     }
     bool fallible(const Node& a){
         if(a.op!="call") return false;
-        auto s=callee(a[0]);return s=="int"||s=="file.read";
+        auto s=callee(a[0]);return s=="int"||s=="file.read"||s=="file.write"||s=="file.append"||s=="text.split";
     }
     Value eval(const Node& a,Env& env,string expected="",bool allowResult=false){
         auto value=evaluate(a,env,expected,allowResult);
@@ -429,7 +550,7 @@ struct Engine {
         active.erase(name);
     }
     void check(const Node& root){
-        set<string> names={"len","int","i64","f64"};
+        set<string> names={"len","int","str","i64","f64"};
         int phase=0;
         for(auto& a:root.kids){
             int next=a.op=="use"?0:(a.op=="fn"||a.op=="type")?1:2;
@@ -439,7 +560,7 @@ struct Engine {
             auto s=a.t.s;
             if(!names.insert(s).second||integers.count(s)||primitives.count(s)) fail(a.t,"E102","Nama duplikat");
             if(a.op=="use"){
-                if(s!="file"&&s!="math") fail(a.t,"E101","Modul tidak ditemukan");
+                if(s!="file"&&s!="math"&&s!="text"&&s!="time") fail(a.t,"E101","Modul tidak ditemukan");
                 modules.insert(s);
             }else if(a.op=="type") records[s]=&a;
             else {

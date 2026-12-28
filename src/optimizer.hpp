@@ -59,6 +59,7 @@ inline void optimize(Program& p){
             auto& ins=code[i];
             if(ins.op!=Text&&ins.op!=Collection) read.insert(ins.x.a);
             read.insert(ins.x.b);
+            if(ins.op==Builtin&&ins.x.c>=0) read.insert(ins.x.c);
         }
         vector<Ins> kept;
         for(size_t i=0;i<code.size();i++){

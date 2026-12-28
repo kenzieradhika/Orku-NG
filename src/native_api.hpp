@@ -12,12 +12,15 @@ enum Op { ORKU_OPS(ENUM) Label, JumpTo, IfZero, IfOk, Call, Ret };
 enum Kind { Unit, Bool, String, Float, Duration, List, Record, Range,
             I8=8, I16=16, I32=32, I64=64, U8=108, U16=116, U32=132, U64=164 };
 enum Math { Add, Sub, Mul, Div, Rem, Equal, NotEqual, Less, LessEq, Greater, GreaterEq, Span };
-enum Library { Length, ParseInt, ReadFile, Abs, Min, Max };
+enum Library { Length, ParseInt, ReadFile, Abs, Min, Max, ToString, FileExists,
+               FileWrite, FileAppend, TimeNow, TimeMonotonic, TextTrim, TextUpper,
+               TextLower, TextContains, TextStarts, TextEnds, TextSplit, TextJoin,
+               TextReplace, Gcd, Lcm, Sign };
 struct Args {
     int dst, a, b, mode;
     unsigned long imm;
     const char* path;
-    int line, col;
+    int line, col, c;
 };
 struct Cell {
     unsigned long bits, end;
@@ -25,4 +28,4 @@ struct Cell {
     Cell* ref;
     int kind, failed;
 };
-static_assert(sizeof(Cell)==40 && sizeof(Args)==40);
+static_assert(sizeof(Cell)==40 && sizeof(Args)==48);

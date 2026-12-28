@@ -1,6 +1,6 @@
 # Orku NG
 
-**0.1.0-alpha.3** · Implementasi awal Orku Core untuk Linux
+**0.1.0-alpha.4** · Implementasi awal Orku Core untuk Linux
 
 Orku membaca program `.ork` tanpa PHP. Tulis skrip langsung di tingkat berkas, beri anotasi tipe saat diperlukan, dan periksa program sebelum menjalankannya.
 
@@ -68,7 +68,10 @@ Hasilnya ELF statis untuk arsitektur Linux host. Salin executable ke mesin Linux
 - Variabel `:=`, konstanta `::`, anotasi tipe, aritmetika dengan pemeriksaan overflow.
 - Fungsi `->`, `give`, rekursi bertipe, pipeline, interpolasi, dan input.
 - `when`, `otherwise`, `check`, `times`, `each`, `loop`, `break`, dan `next`.
-- List, record, rentang inklusif, durasi, `len`, `int`, modul `math` dan `file`.
+- List, record, rentang inklusif, durasi, `len`, `int`, `str`, modul `math` dan `file`.
+- Modul `text`: `trim`, `upper`/`lower` (ASCII), `contains`, `starts`, `ends`, `split`, `join`, `replace`. Pemisah kosong pada `split` gagal sebagai Result.
+- Modul `file`: `read`, `exists`, `write`, `append`. `write` dan `append` menghasilkan Result[Bool].
+- Modul `math`: `abs`, `min`, `max`, `gcd`, `lcm`, `sign`. Modul `time`: `now`, `monotonic` (milidetik).
 - Diagnostik dengan kode, lokasi sumber dan pesan bahasa Indonesia.
 
 ## Cara kerja dan batasan

@@ -284,22 +284,175 @@ static V parse(Block* b){
     }
     return scalar(neg?-n:n);
 }
+static V failedKind(int kind){V v=scalar(0,kind);v.failed=1;return v;}
+static bool matchAt(const char* s,const char* p,U n){
+    for(U i=0;i<n;i++) if(s[i]!=p[i]) return false;
+    return true;
+}
+static bool hasNul(Block* b){
+    const char* s=data(b);
+    for(U i=0;i<b->size;i++) if(!s[i]) return true;
+    return false;
+}
+static bool containsBytes(Block* a,Block* b){
+    if(!b->size) return true;
+    if(b->size>a->size) return false;
+    const char* s=data(a);const char* p=data(b);
+    for(U i=0;i+b->size<=a->size;i++) if(matchAt(s+i,p,b->size)) return true;
+    return false;
+}
+static bool startsBytes(Block* a,Block* b){
+    return b->size<=a->size&&matchAt(data(a),data(b),b->size);
+}
+static bool endsBytes(Block* a,Block* b){
+    return b->size<=a->size&&matchAt(data(a)+a->size-b->size,data(b),b->size);
+}
+static bool spaceByte(char c){
+    return c==' '||c=='\t'||c=='\n'||c=='\r'||c=='\v'||c=='\f';
+}
+static V trimText(Block* a){
+    const char* s=data(a);U i=0,j=a->size;
+    while(i<j&&spaceByte(s[i])) ++i;
+    while(j>i&&spaceByte(s[j-1])) --j;
+    return text(s+i,j-i);
+}
+static V caseText(Block* a,bool upper){
+    V v=text(data(a),a->size);
+    char* s=data(v.heap);
+    for(U i=0;i<a->size;i++){
+        unsigned char c=(unsigned char)s[i];
+        if(upper&&c>='a'&&c<='z') s[i]=char(c-32);
+        else if(!upper&&c>='A'&&c<='Z') s[i]=char(c+32);
+    }
+    return v;
+}
+static V splitText(Block* a,Block* sep){
+    if(!sep->size) return failedKind(List);
+    const char* s=data(a);const char* p=data(sep);
+    U n=a->size,m=sep->size,count=1;
+    for(U i=0;i+m<=n;){
+        if(matchAt(s+i,p,m)){++count;i+=m;}else ++i;
+    }
+    V v=scalar(0,List);v.heap=block(sizeof(Entry)*count);
+    U start=0,idx=0;
+    while(true){
+        U i=idx;
+        while(i+m<=n&&!matchAt(s+i,p,m)) ++i;
+        auto& e=entries(v.heap)[v.heap->size++];e.key=v.heap->size-1;
+        if(i+m>n){e.value=text(s+start,n-start);break;}
+        e.value=text(s+start,i-start);
+        idx=i+m;start=idx;
+    }
+    return v;
+}
+static V joinText(Block* list,Block* sep,D* d){
+    UI total=0;U count=list->size;
+    for(U i=0;i<count;i++){
+        if(i) total+=sep->size;
+        total+=entries(list)[i].value.heap->size;
+        if(total>=(UI(1)<<64)) error(d,"R302","String terlalu besar");
+    }
+    U outN=U(total);
+    V v=scalar(0,String);v.heap=block(outN+1);v.heap->size=outN;
+    char* dst=data(v.heap);U pos=0;
+    for(U i=0;i<count;i++){
+        if(i){bytes(dst+pos,data(sep),sep->size);pos+=sep->size;}
+        Block* item=entries(list)[i].value.heap;
+        bytes(dst+pos,data(item),item->size);pos+=item->size;
+    }
+    return v;
+}
+static V replaceText(Block* src,Block* old,Block* fresh,D* d){
+    const char* s=data(src);U n=src->size;
+    if(!old->size) return text(s,n);
+    const char* p=data(old);U m=old->size;
+    const char* q=data(fresh);U k=fresh->size;
+    U matches=0;
+    for(U i=0;i+m<=n;){
+        if(matchAt(s+i,p,m)){++matches;i+=m;}else ++i;
+    }
+    if(!matches) return text(s,n);
+    UI total=UI(n)-UI(matches)*UI(m)+UI(matches)*UI(k);
+    if(total>=(UI(1)<<64)) error(d,"R302","String terlalu besar");
+    U outN=U(total);
+    V v=scalar(0,String);v.heap=block(outN+1);v.heap->size=outN;
+    char* dst=data(v.heap);U pos=0,start=0,i=0;
+    while(i+m<=n){
+        if(matchAt(s+i,p,m)){
+            U chunk=i-start;bytes(dst+pos,s+start,chunk);pos+=chunk;
+            bytes(dst+pos,q,k);pos+=k;
+            i+=m;start=i;
+        }else ++i;
+    }
+    U chunk=n-start;bytes(dst+pos,s+start,chunk);pos+=chunk;
+    return v;
+}
+static U magnitude(V v){I x=integer(v);return x<0?U(-x):U(x);}
+static U gcdU(U a,U b){while(b){U r=a%b;a=b;b=r;}return a;}
+static V existsFile(Block* path){
+    if(hasNul(path)) return scalar(0,Bool);
+    return scalar(sys(21,long(data(path)),0)==0,Bool);
+}
+static V writeFile(Block* path,Block* content,bool append){
+    if(hasNul(path)) return failedKind(Bool);
+    long flags=1|64|(append?1024:512);
+    long fd=sys(2,long(data(path)),flags,420);
+    if(fd<0) return failedKind(Bool);
+    bool ok=writeAll(fd,data(content),content->size);
+    long closed=sys(3,fd);
+    return ok&&closed==0?scalar(1,Bool):failedKind(Bool);
+}
+static V timeValue(int clock,D* d){
+    long ts[2]={0,0};
+    if(sys(228,clock,long(ts))<0) error(d,"R302","Waktu gagal");
+    UI ms=UI(U(ts[0]))*1000+UI(U(ts[1]))/1000000;
+    if(ms>=(UI(1)<<63)) error(d,"R302","Waktu di luar jangkauan");
+    return scalar(U(ms));
+}
 OP(Builtin){
-    V a=f[d->a],v{};
-    if(d->mode==Length){
-        U n=a.heap->size;
-        if(a.kind==String) for(U i=0;i<a.heap->size;i++) n-=(data(a.heap)[i]&192)==128;
-        v=scalar(n);
-    }else if(d->mode==ParseInt) v=parse(a.heap);
-    else if(d->mode==ReadFile){
-        auto path=data(a.heap);
-        long fd=len(path)==a.heap->size?sys(2,long(path)):-1;
-        v=fd<0?failure():input(fd,false);
-        if(fd>=0) sys(3,fd);
-    }else if(d->mode==Abs) v=checked(integer(a)<0?-integer(a):integer(a),I64,d);
+    V v{};
+    int m=d->mode;
+    if(m==TimeNow||m==TimeMonotonic) v=timeValue(m==TimeNow?0:1,d);
+    else if(m==FileExists) v=existsFile(f[d->a].heap);
+    else if(m==FileWrite||m==FileAppend) v=writeFile(f[d->a].heap,f[d->b].heap,m==FileAppend);
     else{
-        V b=f[d->b];
-        v=(d->mode==Min?integer(a)<integer(b):integer(a)>integer(b))?a:b;
+        V a=f[d->a];
+        if(m==Length){
+            U n=a.heap->size;
+            if(a.kind==String) for(U i=0;i<a.heap->size;i++) n-=(data(a.heap)[i]&192)==128;
+            v=scalar(n);
+        }else if(m==ParseInt) v=parse(a.heap);
+        else if(m==ReadFile){
+            auto path=data(a.heap);
+            long fd=len(path)==a.heap->size?sys(2,long(path)):-1;
+            v=fd<0?failure():input(fd,false);
+            if(fd>=0) sys(3,fd);
+        }else if(m==Abs) v=checked(integer(a)<0?-integer(a):integer(a),I64,d);
+        else if(m==Min||m==Max){
+            V b=f[d->b];
+            v=(m==Min?integer(a)<integer(b):integer(a)>integer(b))?a:b;
+        }else if(m==ToString) v=format(a);
+        else if(m==TextTrim) v=trimText(a.heap);
+        else if(m==TextUpper) v=caseText(a.heap,true);
+        else if(m==TextLower) v=caseText(a.heap,false);
+        else if(m==TextContains) v=scalar(containsBytes(a.heap,f[d->b].heap),Bool);
+        else if(m==TextStarts) v=scalar(startsBytes(a.heap,f[d->b].heap),Bool);
+        else if(m==TextEnds) v=scalar(endsBytes(a.heap,f[d->b].heap),Bool);
+        else if(m==TextSplit) v=splitText(a.heap,f[d->b].heap);
+        else if(m==TextJoin) v=joinText(a.heap,f[d->b].heap,d);
+        else if(m==TextReplace) v=replaceText(a.heap,f[d->b].heap,f[d->c].heap,d);
+        else if(m==Gcd) v=checked(I(gcdU(magnitude(a),magnitude(f[d->b]))),I64,d);
+        else if(m==Lcm){
+            U x=magnitude(a),y=magnitude(f[d->b]);
+            if(!x||!y) v=scalar(0);
+            else{
+                UI p=UI(x/gcdU(x,y))*y;
+                if(p>=(UI(1)<<63)) error(d,"R302","Overflow lcm");
+                v=scalar(U(p));
+            }
+        }else if(m==Sign){
+            I x=integer(a);v=scalar(x<0?-1:x>0?1:0);
+        }
     }
     replace(f[d->dst],v);
 }
