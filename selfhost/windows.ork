@@ -1,0 +1,64 @@
+// Kernel32 adapters for binary stdin/stdout, UTF-8 paths and argv.
+winCall(id,a,b,d,e,f,g,h,i) -> -1
+winWide(path) -> {
+    n := length(path)+1
+    buf := pool(2*n)
+    when not winCall(9,65001,8,path,n,buf,n,0,0) { give 0 }
+    give buf
+}
+winStack() -> {
+    when load(33554800) { give load(33554800) }
+    args := pool(262160)
+    store(33554800,args)
+    src := winCall(7,0,0,0,0,0,0,0,0)
+    p := pool(131072)
+    when not winCall(8,65001,0,src,-1,p,131072,0,0) { exitProcess(2) }
+    count := 0
+    loop {
+        loop { when byte(p)!=32 and byte(p)!=9 { break } p = p+1 }
+        when not byte(p) { store(args,count) give args }
+        count = count+1
+        when count>32768 { exitProcess(2) }
+        store(args+8*count,p)
+        q := p
+        quoted := 0
+        loop {
+            ch := byte(p)
+            when not ch or (not quoted and (ch==32 or ch==9)) {
+                when ch { p = p+1 }
+                poke(q,0)
+                break
+            }
+            when ch==34 { quoted = not quoted } otherwise { poke(q,ch) q = q+1 }
+            p = p+1
+        }
+    }
+}
+winSys(id,a,b,d,e,f,g) -> {
+    when id==60 { winCall(0,a,0,0,0,0,0,0,0) }
+    when id==9 {
+        addr := winCall(1,0,b,12288,4,0,0,0,0)
+        when not addr { give -1 }
+        give addr
+    }
+    when id==11 { give not winCall(11,a,0,32768,0,0,0,0,0) }
+    when id==0 or id==1 {
+        when a>=0 and a<=2 { a = winCall(2,-10-a,0,0,0,0,0,0,0) }
+        store(33554808,0)
+        when not winCall(3+id,a,b,d,33554808,0,0,0,0) { give -1 }
+        give load(33554808)
+    }
+    when id==2 {
+        file := winWide(a)
+        when not file { give -1 }
+        when b==0 { give winCall(5,file,2147483648,1,0,3,128,0,0) }
+        when b==193 { give winCall(5,file,1073741824,0,0,1,128,0,0) }
+        give -1
+    }
+    when id==3 { give not winCall(6,a,0,0,0,0,0,0,0) }
+    when id==21 {
+        when winCall(10,winWide(a),0,0,0,0,0,0,0)==4294967295 { give -1 }
+        give 0
+    }
+    give -38
+}

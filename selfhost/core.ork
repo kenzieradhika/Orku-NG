@@ -103,12 +103,14 @@ err(c, code) -> {
     }
     exitProcess(2)
 }
-push(c) -> { emit(c,80) }
+push(c) -> { when arm(c) { give word32(c,4162785248) } when load(c+448) { give vmEmit(c,2,0,0) } when wasm(c) { give wGet(c,0) } emit(c,80) }
 arg(c,n) -> {
     immediate(c,n)
     push(c)
 }
 raw(c,s) -> {
+    when load(c+448) { give immediate(c,span(s,s+length(s))) }
+    when wasm(c) { give wData(c,s,0) }
     j := jump(c)
     start := here(c)
     loop {
@@ -116,8 +118,9 @@ raw(c,s) -> {
         when byte(s)==0 { break }
         s = s+1
     }
+    when arm(c) { armAlign(c) }
     resolve(c,j,here(c))
-    immediate(c,4194304+start)
+    literalAddress(c,4194304+start)
 }
 one(c,name) -> {
     push(c)
@@ -281,8 +284,9 @@ callCore(c,name,n) -> {
 }
 collection(c,tag,fields) -> {
     arg(c,tag)
-    immediate(c,0)
-    fix := load(c+8)+here(c)-8
+    fix := 0
+    when wasm(c) { emit(c,66) fix = wSlot(c) wSet(c,0) }
+    otherwise { immediate(c,0) fix = load(c+8)+here(c)-8 when load(c+448) { fix = fix-8 } }
     push(c)
     callUser(c,"vectorValue",2)
     end := "]"
@@ -319,7 +323,7 @@ collection(c,tag,fields) -> {
         n = n+1
         when tag==6 and not same(peek(c),end) { need(c,",") }
     }
-    store(fix,n)
+    when wasm(c) { wPatch(fix,n) } otherwise { store(fix,n) }
     give tag
 }
 coreAtom(c,hint) -> {
@@ -390,7 +394,14 @@ coreAtom(c,hint) -> {
         give 2
     }
     when same(s,"-") {
+        when kindAt(c)==2 and (hint==8 or hint==16 or hint==32) {
+            bound := 1
+            width := hint-1
+            loop { when not width { break } bound = bound*2 width = width-1 }
+            when same(peek(c),intText(bound)) { take(c) give emitBox(c,hint,-bound) }
+        }
         when same(peek(c),"9223372036854775808") {
+            when hint and hint!=1 { err(c,"E201") }
             take(c)
             give emitBox(c,1,-9223372036854775808)
         }
@@ -546,10 +557,9 @@ selectValue(c) -> {
         need(c,"=>")
         when not action(c) { closed = 0 }
         link := reserve(c,16)
-        store(link,jump(c))
+        store(link,alternative(c,skip))
         store(link+8,links)
         links = link
-        resolve(c,skip,here(c))
     }
     when wildcard {
         need(c,"=>")
@@ -574,19 +584,23 @@ iterate(c,mode) -> {
         arg(c,mode==1)
         callUser(c,"newIter",2)
         it := local(c)
-        store(state,here(c))
+        store(state,startLoop(c))
         reload(c,it)
         one(c,"advanceIter")
-        link := reserve(c,16)
-        store(link,conditional(c,132))
-        store(state+8,link)
+        when wasm(c) {
+            wGet(c,0) emit(c,80) emit(c,13) emit(c,1)
+        } otherwise {
+            link := reserve(c,16)
+            store(link,conditional(c,132))
+            store(state+8,link)
+        }
         when mode==2 {
             name := identifier(c)
             symbol(c,c+24,name,local(c),1000)
         }
-    } otherwise { store(state,here(c)) }
+    } otherwise { store(state,startLoop(c)) }
     coreBody(c)
-    resolve(c,jump(c),load(state))
+    finishLoop(c,load(state))
     link := load(state+8)
     loop {
         when not link { break }
@@ -674,8 +688,9 @@ coreStmt(c) -> {
 lowerStmt(c,statementRow) -> {
     sourceLocation(c,statementRow)
     when eat(c,"together") { give lowerTogether(c) }
-    when eat(c,"try") { give lowerTry(c) }
+    when eat(c,"try") { when limited(c) { err(c,"E021") } give lowerTry(c) }
     when eat(c,"raise") {
+        when limited(c) { err(c,"E021") }
         requireType(c,3,coreExpr(c,1,3))
         one(c,"raiseValue")
         give 1
@@ -696,8 +711,7 @@ lowerStmt(c,statementRow) -> {
             requireType(c,load(c+128),t)
         }
         cleanHandlers(c,0)
-        emit(c,201)
-        emit(c,195)
+        returnValue(c)
         give 1
     }
     when eat(c,"stop") {
@@ -708,12 +722,13 @@ lowerStmt(c,statementRow) -> {
         give 1
     }
     when eat(c,"wait") {
+        when limited(c) { err(c,"E021") }
         coreExpr(c,1,5)
         one(c,"waitValue")
         give 0
     }
     when eat(c,"when") {
-        dead := same(peek(c),"false") and same(load(load(load(c)+16)),"{") and not load(c+72)
+        dead := not wasm(c) and same(peek(c),"false") and same(load(load(load(c)+16)),"{") and not load(c+72)
         offset := here(c)
         calls := load(c+40)
         traces := load(c+224)
@@ -729,8 +744,7 @@ lowerStmt(c,statementRow) -> {
             when eat(c,"otherwise") { give coreBody(c) }
             give 0
         }
-        done := jump(c)
-        resolve(c,no,here(c))
+        done := alternative(c,no)
         alt := 0
         when eat(c,"otherwise") { alt = coreBody(c) }
         resolve(c,done,here(c))
@@ -745,8 +759,7 @@ lowerStmt(c,statementRow) -> {
         give 0
     }
     when kindAt(c)==1 {
-        after := load(load(load(c)+16))
-        when not findSymbol(load(c+248),peek(c)) and not findSymbol(load(c+232),peek(c)) and (compound(after) or same(after,":=") or same(after,"::") or same(after,":") or same(after,"=") or same(after,"[") or same(after,".")) {
+        when not findSymbol(load(c+248),peek(c)) and not findSymbol(load(c+232),peek(c)) and assignmentAhead(load(load(c)+16)) {
             setCore(c)
             give 0
         }
@@ -758,6 +771,27 @@ lowerStmt(c,statementRow) -> {
         }
     }
     give 0
+}
+// A member or indexed expression can start a pipeline or each loop.
+assignmentAhead(tok) -> {
+    depth := 0
+    loop {
+        when not tok or not byte(load(tok)) { give 0 }
+        s := load(tok)
+        when same(s,"[") { depth = depth+1 }
+        otherwise {
+            when depth {
+                when same(s,"]") { depth = depth-1 }
+            } otherwise {
+                when not same(s,".") {
+                    give compound(s) or same(s,":=") or same(s,"::") or same(s,":") or same(s,"=")
+                }
+                tok = load(tok+16)
+                when not tok { give 0 }
+            }
+        }
+        tok = load(tok+16)
+    }
 }
 coreFunction(c) -> {
     name := identifier(c)
@@ -799,6 +833,7 @@ coreFunction(c) -> {
     result := 0
     when eat(c,":") { result = typeRef(c) }
     when load(c+264) and not load(c+272) { err(c,"E202") }
+    wParams(c,count)
     symbol(c,c+280,name,params,count)
     store(c+128,result)
     store(c+136,1)
@@ -812,8 +847,7 @@ coreFunction(c) -> {
     } otherwise {
         t := coreExpr(c,1,result)
         requireType(c,result,t)
-        emit(c,201)
-        emit(c,195)
+        returnValue(c)
     }
     functionEnd(c,fix)
     store(c+136,0)
@@ -862,7 +896,7 @@ coreRoot(c) -> {
     }
     raw(c,load(c+56))
     push(c)
-    arg(c,33554448)
+    locationArg(c,33554448)
     callUser(c,"storeValue",2)
     loop {
         when not byte(peek(c)) { break }

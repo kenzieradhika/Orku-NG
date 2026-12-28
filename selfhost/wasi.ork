@@ -1,0 +1,62 @@
+portableHost() -> 0
+// These stubs become typed WASI imports only in a Wasm image.
+wasiGrow(pages) -> -1
+wasi_fd_read(fd,buf,n,p) -> -1
+wasi_fd_write(fd,buf,n,p) -> -1
+wasi_fd_close(fd) -> -1
+wasi_args_sizes_get(count,size) -> -1
+wasi_args_get(argv,buf) -> -1
+wasi_proc_exit(status) -> -1
+wasi_path_open(dir,flags,path,n,mode,rights,inherit,opts,outPtr) -> -1
+portableStack() -> {
+    when load(256) { give 4096 }
+    when wasi_args_sizes_get(512,520) { exitProcess(2) }
+    n := load(512)
+    when n>4096 or load(520)>1048576 { exitProcess(2) }
+    when wasi_args_get(65536,131072) { exitProcess(2) }
+    store(4096,n)
+    i := 0
+    loop {
+        when i>=n { break }
+        store(4104+i*8,load(65536+i*4)%4294967296)
+        i = i+1
+    }
+    store(256,1)
+    give 4096
+}
+// Scratch below 4096 is reserved for synchronous WASI calls.
+// Descriptor 3 is the single explicit preopened working directory.
+portableSys(id,a,b,d,e,f,g) -> {
+    when id==60 { wasi_proc_exit(a) }
+    when id==9 {
+        when b<0 or b>536870912 { give -1 }
+        give wasiGrow((b+65535)/65536)*65536
+    }
+    when id==11 { give 0 }
+    when id==0 or id==1 {
+        store(1024,b+d*4294967296)
+        store(1032,0)
+        when id==0 {
+            when wasi_fd_read(a,1024,1,1032) { give -1 }
+        } otherwise {
+            when wasi_fd_write(a,1024,1,1032) { give -1 }
+        }
+        give load(1032)
+    }
+    when id==2 {
+        mode := 0
+        rights := 2
+        when b==193 { mode = 5 rights = 64 }
+        otherwise { when b!=0 { give -1 } }
+        store(1040,0)
+        when wasi_path_open(3,0,a,length(a),mode,rights,0,0,1040) { give -1 }
+        give load(1040)
+    }
+    when id==21 {
+        fd := portableSys(2,a,0,0,0,0,0)
+        when fd<0 { give -1 }
+        give 0-wasi_fd_close(fd)
+    }
+    when id==3 { give 0-wasi_fd_close(a) }
+    give -38
+}

@@ -1,0 +1,18 @@
+// Translate the portable subset of the System ABI to Linux arm64.
+// The A64 emitter replaces kernelCall with svc #0.
+kernelCall(id,a,b,d,e,f,g) -> -38
+armSys(id,a,b,d,e,f,g) -> {
+    when id==60 { give kernelCall(93,a,0,0,0,0,0) }
+    when id==9 { give kernelCall(222,a,b,d,e,f,g) }
+    when id==11 { give kernelCall(215,a,b,0,0,0,0) }
+    when id==0 { give kernelCall(63,a,b,d,0,0,0) }
+    when id==1 { give kernelCall(64,a,b,d,0,0,0) }
+    when id==2 { give kernelCall(56,-100,a,b,d,0,0) }
+    when id==3 { give kernelCall(57,a,0,0,0,0,0) }
+    when id==21 { give kernelCall(48,-100,a,b,0,0,0) }
+    when id==91 { give kernelCall(52,a,b,0,0,0,0) }
+    when id==86 { give kernelCall(37,-100,a,-100,b,0,0) }
+    when id==87 { give kernelCall(35,-100,a,0,0,0,0) }
+    when id==82 { give kernelCall(38,-100,a,-100,b,0,0) }
+    give -38
+}

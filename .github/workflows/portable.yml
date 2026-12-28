@@ -1,0 +1,114 @@
+name: Portable Orku
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  cross:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install wasmtime==51.0.0
+      - run: make -j2 test-editor test-wasm test-portable
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable
+          path: |
+            build/orku*
+            build/order.wasm
+          retention-days: 7
+  platform:
+    needs: cross
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            arch: ARM64
+            target: arm64
+            cli: orku-arm64
+          - os: windows-2022
+            arch: X64
+            target: windows-x64
+            cli: orku.exe
+          - os: macos-15-intel
+            arch: X64
+            target: macos-x64
+            cli: orku-macos-x64
+          - os: macos-15
+            arch: ARM64
+            target: macos-arm64
+            cli: orku-macos-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable
+          path: build
+      - shell: bash
+        run: |
+          set -eu
+          test "$RUNNER_ARCH" = "${{ matrix.arch }}"
+          chmod +x build/${{ matrix.cli }}
+          if [ "$RUNNER_OS" = macOS ]; then
+            codesign --force --sign - build/${{ matrix.cli }}
+          fi
+          python3 tests/platform_cli.py build/${{ matrix.cli }} ${{ matrix.target }}
+  android:
+    needs: cross
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable
+          path: build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install wasmtime==51.0.0
+      - name: Run Android x86-64 emulator tests
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          image="system-images;android-34;default;x86_64"
+          sdkmanager --install "emulator" "$image"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force --name orku --device pixel_6 --package "$image" --path "$ANDROID_AVD_HOME/orku.avd" </dev/null
+          if [ ! -f "$ANDROID_AVD_HOME/orku.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$ANDROID_AVD_HOME/orku.avd" > "$ANDROID_AVD_HOME/orku.ini"
+          fi
+          test -s "$ANDROID_AVD_HOME/orku.avd/config.ini"
+          emulator -list-avds | grep -Fx orku
+          sudo chown "$(id -un)" /dev/kvm
+          emulator @orku -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 90); do
+            if ! kill -0 "$pid"; then tail -80 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+            if [ "$(adb -e shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+              python3 tests/android.py build/orku-android-x64
+              exit 0
+            fi
+            sleep 4
+          done
+          tail -80 "$RUNNER_TEMP/emulator.log"
+          exit 1

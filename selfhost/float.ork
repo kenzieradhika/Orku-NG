@@ -32,7 +32,8 @@ scaleDecimal(p, n, factor) -> {
     }
     give n
 }
-readFloat(s) -> {
+readFloat(s) -> decimalValue(s,0)
+decimalValue(s,optional) -> {
     p := pool(1400)
     i := 0
     loop {
@@ -101,6 +102,7 @@ readFloat(s) -> {
         }
         when i < 1080 or bits%2 { bits = bits+1 }
     }
+    when optional and (power>1023 or (power==1023 and bits>=9007199254740992)) { give 0 }
     give floatBox((power+1022)*4503599627370496+bits)
 }
 exactDigits(m, e) -> {

@@ -283,9 +283,9 @@ jsonAPI(a,b,d,m,sig) -> {
         s := render(a)
         negative := byte(s)==45
         when negative { s = s+1 }
-        when length(s)>300 or lastPart(s,101)!=s or lastPart(s,69)!=s { give 0 }
-        when t==1 { s = cat(s,".0") }
-        f := readFloat(s)
+        when length(s)>300 { give 0 }
+        f := jsonDecimal(s)
+        when not f { give 0 }
         when negative { give negate(f) }
         give f
     }
@@ -354,4 +354,50 @@ matchModel(doc,model,strict) -> {
     }
     when t!=load(doc) { give 0 }
     give doc
+}
+// jsonNumber has validated the grammar. Shift the decimal point before
+// conversion to avoid rounding once for the mantissa and again for 10^e.
+jsonDecimal(s) -> {
+    digitsBuf := pool(304)
+    count := 0
+    point := -1
+    loop {
+        when not byte(s) or byte(s)==101 or byte(s)==69 { break }
+        when byte(s)==46 { point = count }
+        otherwise { poke(digitsBuf+count,byte(s)) count = count+1 }
+        s = s+1
+    }
+    when point<0 { point = count }
+    when byte(s) {
+        s = s+1
+        negative := byte(s)==45
+        when negative or byte(s)==43 { s = s+1 }
+        exponent := 0
+        loop {
+            when not byte(s) { break }
+            when exponent<1000 { exponent = exponent*10+byte(s)-48 }
+            s = s+1
+        }
+        point = point+exponent*(1-2*negative)
+    }
+    loop {
+        when byte(digitsBuf)!=48 { break }
+        digitsBuf = digitsBuf+1
+        count = count-1
+        point = point-1
+    }
+    when not count or point< -323 { give box(4,0) }
+    when point>309 { give 0 }
+    buf := pool(640)
+    q := buf
+    i := 0
+    when point<=0 { poke(q,48) q = q+1 i = point }
+    loop {
+        when i==point { poke(q,46) q = q+1 }
+        when i>=count and i>=point { break }
+        when i<0 or i>=count { poke(q,48) } otherwise { poke(q,byte(digitsBuf+i)) }
+        q = q+1
+        i = i+1
+    }
+    give decimalValue(buf,1)
 }

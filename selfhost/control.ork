@@ -68,6 +68,7 @@ lowerTry(c) -> {
 lowerTogether(c) -> {
     need(c,"{")
     when same(peek(c),"}") { err(c,"E020") }
+    when limited(c) { err(c,"E106") }
     callUser(c,"taskGroup",0)
     group := local(c)
     loop {

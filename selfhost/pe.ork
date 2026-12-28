@@ -1,0 +1,100 @@
+// PE32+ x64 console target. The two sections have the same virtual
+// addresses as Orku's ELF text and writable page. No external linker.
+pe(c) -> load(c+480)==3
+limited(c) -> wasm(c) or arm(c) or load(c+448) or load(c+480)
+winName(i) -> {
+    when i==0 { give "ExitProcess" }
+    when i==1 { give "VirtualAlloc" }
+    when i==2 { give "GetStdHandle" }
+    when i==3 { give "ReadFile" }
+    when i==4 { give "WriteFile" }
+    when i==5 { give "CreateFileW" }
+    when i==6 { give "CloseHandle" }
+    when i==7 { give "GetCommandLineW" }
+    when i==8 { give "WideCharToMultiByte" }
+    when i==9 { give "MultiByteToWideChar" }
+    when i==10 { give "GetFileAttributesW" }
+    give "VirtualFree"
+}
+winBridge(c) -> {
+    // Frame is established by functionStart. Allocate shadow space
+    // plus the four stack arguments, and keep rsp 16-byte aligned.
+    emit(c,72) emit(c,131) emit(c,228) emit(c,240)
+    emit(c,72) emit(c,131) emit(c,236) emit(c,64)
+    i := 0
+    loop {
+        when i>=4 { break }
+        loadAbiReg(c,72,69,40-8*i)
+        emit(c,72) emit(c,137) emit(c,68) emit(c,36) emit(c,32+i*8)
+        i = i+1
+    }
+    loadAbiReg(c,72,77,72)
+    loadAbiReg(c,72,85,64)
+    loadAbiReg(c,76,69,56)
+    loadAbiReg(c,76,77,48)
+    loadAbiReg(c,72,69,80)
+    emit(c,72) emit(c,139) emit(c,4) emit(c,197) word32(c,33555456)
+    emit(c,255) emit(c,208) emit(c,201) emit(c,195)
+}
+peSection(p,name,rva,offset,size,flags) -> {
+    moveBytes(p,name,length(name))
+    patch32(p+8,size)
+    patch32(p+12,rva)
+    patch32(p+16,size)
+    patch32(p+20,offset)
+    patch32(p+36,flags)
+}
+peHeader(c,start) -> {
+    image := load(c+8)
+    size := (here(c)+4095)/4096*4096
+    when size+4096>16777216 { abortBuild(c,"PE image limit") }
+    base := 29360128
+    data := image+size
+    moveBytes(image,"MZ",2)
+    patch32(image+60,128)
+    moveBytes(image+64,"Orku-PE64",9)
+    h := image+128
+    moveBytes(h,"PE",2)
+    patch32(h+4,34404+2*65536)
+    patch32(h+20,240+35*65536)
+    opt := h+24
+    patch32(opt,523)
+    patch32(opt+4,size-4096)
+    patch32(opt+8,4096)
+    patch32(opt+16,start)
+    patch32(opt+20,4096)
+    store(opt+24,4194304)
+    patch32(opt+32,4096)
+    patch32(opt+36,512)
+    patch32(opt+40,6)
+    patch32(opt+48,6)
+    patch32(opt+56,base+4096)
+    patch32(opt+60,4096)
+    patch32(opt+68,3+256*65536)
+    store(opt+72,8388608)
+    store(opt+80,65536)
+    store(opt+88,1048576)
+    store(opt+96,4096)
+    patch32(opt+108,16)
+    patch32(opt+120,base+512)
+    patch32(opt+124,40)
+    patch32(opt+208,base+1024)
+    patch32(opt+212,104)
+    peSection(opt+240,".text",4096,4096,size-4096,1610612768)
+    peSection(opt+280,".data",base,size,4096,3221225536)
+    patch32(data+512,base+768)
+    patch32(data+524,base+640)
+    patch32(data+528,base+1024)
+    moveBytes(data+640,"KERNEL32.dll",12)
+    i := 0
+    loop {
+        when i>=12 { break }
+        at := 1280+64*i
+        s := winName(i)
+        moveBytes(data+at+2,s,length(s))
+        store(data+768+8*i,base+at)
+        store(data+1024+8*i,base+at)
+        i = i+1
+    }
+    store(c+16,size+4096)
+}
