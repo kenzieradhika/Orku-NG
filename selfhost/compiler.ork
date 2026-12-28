@@ -1,0 +1,912 @@
+// Orku System compiler. The first argument c is a per-compilation arena.
+// c[0] token cursor, +8 code buffer, +16 code size, +24 symbol stack,
+// +32 functions, +40 call patches, +48 frame size, +56 filename,
+// +64 arena cursor, +72 active loop, +80 nesting, +88 runtime source.
+abortBuild(c, reason) -> {
+    writeText(2, load(c + 56))
+    writeText(2, ":")
+    when load(c) != 0 {
+        writeNumber(2, load(load(c) + 8))
+    }
+    writeText(2, "  ")
+    writeText(2, reason)
+    writeText(2, "\n")
+    exitProcess(2)
+}
+reserve(c, n) -> {
+    p := load(c + 64)
+    when p + n >= c + 67108864 {
+        abortBuild(c, "arena exhausted")
+    }
+    store(c + 64, p + n)
+    give p
+}
+isDigit(x) -> {
+    give x >= 48 and x <= 57
+}
+letter(x) -> {
+    give x == 95 or (x >= 65 and x <= 90) or (x >= 97 and x <= 122)
+}
+pair(a, b) -> {
+    when (a == 46 and b == 46) or (a == 124 and b == 62) or (a == 61 and b == 62) { give 1 }
+    when b == 61 {
+        give a == 58 or a == 61 or a == 33 or a == 60 or a == 62
+    }
+    give (a == 45 and b == 62) or (a == 58 and b == 58)
+}
+// Tokens are linked records (text pointer, line, next, kind).
+lexSource(c, src) -> {
+    tail := c
+    row := 1
+    loop {
+        ch := byte(src)
+        when ch == 32 or ch == 9 or ch == 13 or ch == 10 {
+            when ch == 10 {
+                row = row + 1
+            }
+            src = src + 1
+            next
+        }
+        when ch == 47 and byte(src + 1) == 47 {
+            loop {
+                when byte(src) == 0 or byte(src) == 10 {
+                    break
+                }
+                src = src + 1
+            }
+            next
+        }
+        token := reserve(c, 32)
+        store(tail, token)
+        tail = token + 16
+        store(token + 8, row)
+        start := src
+        kind := 0
+        when ch == 0 {
+            store(token, "")
+            give token
+        }
+        src = src + 1
+        when letter(ch) {
+            kind = 1
+            loop {
+                when not (letter(byte(src)) or isDigit(byte(src))) {
+                    break
+                }
+                src = src + 1
+            }
+        } otherwise {
+            when isDigit(ch) {
+                kind = 2
+                loop {
+                    when not isDigit(byte(src)) {
+                        break
+                    }
+                    src = src + 1
+                }
+                when byte(src) == 46 and isDigit(byte(src+1)) {
+                    kind = 4
+                    src = src+1
+                    loop {
+                        when not isDigit(byte(src)) { break }
+                        src = src+1
+                    }
+                }
+                when letter(byte(src)) {
+                    kind = 5
+                    loop {
+                        when not letter(byte(src)) { break }
+                        src = src+1
+                    }
+                }
+            } otherwise {
+                when ch == 34 {
+                    kind = 3
+                    loop {
+                        when byte(src) == 0 or byte(src) == 10 {
+                            abortBuild(c, "unterminated string")
+                        }
+                        when byte(src) == 34 {
+                            src = src + 1
+                            break
+                        }
+                        when byte(src) == 92 {
+                            src = src + 1
+                            when byte(src) == 0 {
+                                abortBuild(c, "invalid escape")
+                            }
+                        }
+                        src = src + 1
+                    }
+                } otherwise {
+                    when pair(ch, byte(src)) {
+                        src = src + 1
+                    }
+                }
+            }
+        }
+        store(token + 24, kind)
+        value := reserve(c, src - start + 1)
+        moveBytes(value, start, src - start)
+        store(token, value)
+    }
+}
+peek(c) -> {
+    give load(load(c))
+}
+kindAt(c) -> {
+    give load(load(c) + 24)
+}
+take(c) -> {
+    tok := load(c)
+    when load(tok + 16) == 0 {
+        abortBuild(c, "unexpected end")
+    }
+    store(c, load(tok + 16))
+    give load(tok)
+}
+eat(c, s) -> {
+    when same(peek(c), s) {
+        take(c)
+        give 1
+    }
+    give 0
+}
+need(c, s) -> {
+    when not eat(c, s) {
+        abortBuild(c, s)
+    }
+}
+identifier(c) -> {
+    when kindAt(c) != 1 {
+        abortBuild(c, "identifier expected")
+    }
+    give take(c)
+}
+deeper(c) -> {
+    when load(c + 80) > 256 {
+        abortBuild(c, "nesting limit")
+    }
+    store(c + 80, load(c + 80) + 1)
+}
+shallower(c) -> {
+    store(c + 80, load(c + 80) - 1)
+}
+// Little-endian emitter and rel32 fixups.
+here(c) -> {
+    give load(c + 16)
+}
+emit(c, x) -> {
+    i := here(c)
+    when i >= 16777216 {
+        abortBuild(c, "image too large")
+    }
+    poke(load(c + 8) + i, x)
+    store(c + 16, i + 1)
+}
+patch32(p, n) -> {
+    i := 0
+    loop {
+        when i == 4 {
+            break
+        }
+        poke(p + i, n)
+        n = (n - byte(p + i)) / 256
+        i = i + 1
+    }
+}
+word32(c, n) -> {
+    p := load(c + 8) + here(c)
+    emit(c, 0)
+    emit(c, 0)
+    emit(c, 0)
+    emit(c, 0)
+    patch32(p, n)
+}
+immediate(c, n) -> {
+    emit(c, 72)
+    emit(c, 184)
+    word32(c, 0)
+    word32(c, 0)
+    store(load(c + 8) + here(c) - 8, n)
+}
+jump(c) -> {
+    emit(c, 233)
+    word32(c, 0)
+    give here(c) - 4
+}
+conditional(c, opcode) -> {
+    emit(c, 72)
+    emit(c, 133)
+    emit(c, 192)
+    emit(c, 15)
+    emit(c, opcode)
+    word32(c, 0)
+    give here(c) - 4
+}
+resolve(c, at, target) -> {
+    patch32(load(c + 8) + at, target - at - 4)
+}
+findSymbol(list, name) -> {
+    loop {
+        when list == 0 or same(load(list), name) {
+            give list
+        }
+        list = load(list + 8)
+    }
+}
+symbol(c, head, name, location, mode) -> {
+    entry := reserve(c, 32)
+    store(entry, name)
+    store(entry + 8, load(head))
+    store(entry + 16, location)
+    store(entry + 24, mode)
+    store(head, entry)
+    give entry
+}
+variable(c, name) -> {
+    entry := findSymbol(load(c + 24), name)
+    when entry == 0 {
+        abortBuild(c, "unknown name")
+    }
+    give entry
+}
+localOp(c, opcode, offset) -> {
+    emit(c, 72)
+    emit(c, opcode)
+    emit(c, 133)
+    word32(c, offset)
+}
+callUser(c, name, count) -> {
+    when same(name,"opValue") { trace(c,"Binary",0) } otherwise {
+        when same(name,"printValue") { trace(c,"Print",0) } otherwise { trace(c,name,0) }
+    }
+    emit(c, 232)
+    symbol(c, c + 40, name, here(c), count)
+    word32(c, 0)
+    emit(c, 72)
+    emit(c, 129)
+    emit(c, 196)
+    word32(c, 8 * count)
+}
+arity(c, actual, wanted) -> {
+    when actual != wanted {
+        abortBuild(c, "wrong argument count")
+    }
+}
+intrinsic(c, name, count) -> {
+    when same(name, "signedOverflow") or same(name, "unsignedOverflow") {
+        arity(c,count,2)
+        emit(c,89)
+        emit(c,88)
+        emit(c,72)
+        emit(c,247)
+        when same(name, "unsignedOverflow") { emit(c,225) } otherwise { emit(c,233) }
+        flag(c,144)
+        give 1
+    }
+    when same(name, "fop") {
+        // Binary64 operation selected by constant opcode in the runtime.
+        arity(c, count, 3)
+        emit(c, 89)
+        emit(c, 88)
+        emit(c, 90)
+        emit(c, 102)
+        emit(c, 72)
+        emit(c, 15)
+        emit(c, 110)
+        emit(c, 192)
+        emit(c, 102)
+        emit(c, 72)
+        emit(c, 15)
+        emit(c, 110)
+        emit(c, 201)
+        k := 0
+        loop {
+            when k == 4 { break }
+            emit(c, 72)
+            emit(c, 131)
+            emit(c, 250)
+            emit(c, k)
+            emit(c, 117)
+            emit(c, 6)
+            emit(c, 242)
+            emit(c, 15)
+            emit(c, byte("X\\Y^" + k))
+            emit(c, 193)
+            emit(c, 235)
+            emit(c, (3 - k) * 12)
+            k = k + 1
+        }
+        emit(c, 102)
+        emit(c, 72)
+        emit(c, 15)
+        emit(c, 126)
+        emit(c, 192)
+        give 1
+    }
+    when same(name, "stack") {
+        arity(c, count, 0)
+        emit(c, 76)
+        emit(c, 137)
+        emit(c, 248)
+        give 1
+    }
+    when same(name, "runtimeSource") {
+        arity(c, count, 0)
+        immediate(c, 4194560)
+        give 1
+    }
+    when same(name, "byte") or same(name, "load") {
+        arity(c, count, 1)
+        emit(c, 88)
+        when same(name, "byte") {
+            emit(c, 15)
+            emit(c, 182)
+        } otherwise {
+            emit(c, 72)
+            emit(c, 139)
+        }
+        emit(c, 0)
+        give 1
+    }
+    when same(name, "poke") or same(name, "store") {
+        arity(c, count, 2)
+        emit(c, 88)
+        emit(c, 89)
+        when same(name, "poke") {
+            emit(c, 136)
+        } otherwise {
+            emit(c, 72)
+            emit(c, 137)
+        }
+        emit(c, 1)
+        give 1
+    }
+    when same(name, "sys") {
+        arity(c, count, 7)
+        // Linux syscall ABI, pop the last argument first.
+        emit(c, 65)
+        emit(c, 89)
+        emit(c, 65)
+        emit(c, 88)
+        emit(c, 65)
+        emit(c, 90)
+        emit(c, 90)
+        emit(c, 94)
+        emit(c, 95)
+        emit(c, 88)
+        emit(c, 15)
+        emit(c, 5)
+        give 1
+    }
+    give 0
+}
+precedence(op) -> {
+    when same(op, "or") { give 1 }
+    when same(op, "and") { give 2 }
+    when same(op, "==") or same(op, "!=") { give 3 }
+    when same(op, "<") or same(op, "<=") or same(op, ">") or same(op, ">=") { give 4 }
+    when same(op, "+") or same(op, "-") { give 5 }
+    when same(op, "*") or same(op, "/") or same(op, "%") { give 6 }
+    give 0
+}
+testCode(op) -> {
+    when same(op, "==") { give 148 }
+    when same(op, "!=") { give 149 }
+    when same(op, "<") { give 156 }
+    when same(op, "<=") { give 158 }
+    when same(op, ">") { give 159 }
+    give 157
+}
+flag(c, code) -> {
+    emit(c, 15)
+    emit(c, code)
+    emit(c, 192)
+    emit(c, 15)
+    emit(c, 182)
+    emit(c, 192)
+}
+binary(c, op) -> {
+    // right operand to rcx, left back to rax
+    emit(c, 72)
+    emit(c, 137)
+    emit(c, 193)
+    emit(c, 88)
+    emit(c, 72)
+    when same(op, "+") or same(op, "-") {
+        when same(op, "+") { emit(c, 1) } otherwise { emit(c, 41) }
+        emit(c, 200)
+        give 0
+    }
+    when same(op, "*") {
+        emit(c, 15)
+        emit(c, 175)
+        emit(c, 193)
+        give 0
+    }
+    when same(op, "/") or same(op, "%") {
+        emit(c, 153)
+        emit(c, 72)
+        emit(c, 247)
+        emit(c, 249)
+        when same(op, "%") {
+            emit(c, 72)
+            emit(c, 137)
+            emit(c, 208)
+        }
+        give 0
+    }
+    emit(c, 57)
+    emit(c, 200)
+    flag(c, testCode(op))
+}
+stringCode(c, s) -> {
+    fix := jump(c)
+    start := here(c)
+    i := 1
+    loop {
+        ch := byte(s + i)
+        when ch == 34 { break }
+        when ch == 92 {
+            i = i + 1
+            ch = byte(s + i)
+            when ch == 110 { ch = 10 }
+            when ch == 116 { ch = 9 }
+            when ch == 114 { ch = 13 }
+        }
+        emit(c, ch)
+        i = i + 1
+    }
+    emit(c, 0)
+    resolve(c, fix, here(c))
+    immediate(c, 4194304 + start)
+}
+atom(c) -> {
+    kind := kindAt(c)
+    tok := take(c)
+    when kind == 2 {
+        acc := 0
+        loop {
+            when byte(tok) == 0 { break }
+            acc = acc * 10 + byte(tok) - 48
+            tok = tok + 1
+        }
+        immediate(c, acc)
+        give 0
+    }
+    when kind == 3 {
+        stringCode(c, tok)
+        give 1
+    }
+    when same(tok, "(") {
+        ty := expression(c, 1)
+        need(c, ")")
+        give ty
+    }
+    when same(tok, "-") or same(tok, "not") {
+        expression(c, 7)
+        emit(c, 72)
+        when same(tok, "-") {
+            emit(c, 247)
+            emit(c, 216)
+        } otherwise {
+            emit(c, 133)
+            emit(c, 192)
+            flag(c, 148)
+        }
+        give 0
+    }
+    when kind != 1 { abortBuild(c, "expression expected") }
+    when same(tok, "true") or same(tok, "false") {
+        immediate(c, same(tok, "true"))
+        give 0
+    }
+    when eat(c, "(") {
+        count := 0
+        when not eat(c, ")") {
+            loop {
+                expression(c, 1)
+                emit(c, 80)
+                count = count + 1
+                when eat(c, ")") { break }
+                need(c, ",")
+            }
+        }
+        when not intrinsic(c, tok, count) {
+            callUser(c, tok, count)
+        }
+        give 0
+    }
+    entry := variable(c, tok)
+    localOp(c, 139, load(entry + 16))
+    give load(entry + 24) % 2
+}
+expression(c, minimum) -> {
+    deeper(c)
+    ty := atom(c)
+    loop {
+        op := peek(c)
+        rank := precedence(op)
+        when rank < minimum { break }
+        take(c)
+        when rank <= 2 {
+            code := 132
+            when rank == 1 { code = 133 }
+            skip := conditional(c, code)
+            expression(c, rank + 1)
+            resolve(c, skip, here(c))
+            emit(c, 72)
+            emit(c, 133)
+            emit(c, 192)
+            flag(c, 149)
+        } otherwise {
+            emit(c, 80)
+            expression(c, rank + 1)
+            binary(c, op)
+        }
+        ty = 0
+    }
+    shallower(c)
+    give ty
+}
+body(c) -> {
+    deeper(c)
+    need(c, "{")
+    head := load(c + 24)
+    loop {
+        when eat(c, "}") { break }
+        statement(c)
+    }
+    store(c + 24, head)
+    shallower(c)
+}
+statement(c) -> {
+    when eat(c, "when") {
+        expression(c, 1)
+        skip := conditional(c, 132)
+        body(c)
+        when eat(c, "otherwise") {
+            done := jump(c)
+            resolve(c, skip, here(c))
+            body(c)
+            resolve(c, done, here(c))
+        } otherwise {
+            resolve(c, skip, here(c))
+        }
+        give 0
+    }
+    when eat(c, "loop") {
+        prev := load(c + 72)
+        start := here(c)
+        store(c + 72, reserve(c, 16))
+        store(load(c + 72), start)
+        body(c)
+        resolve(c, jump(c), start)
+        link := load(load(c + 72) + 8)
+        loop {
+            when link == 0 { break }
+            resolve(c, load(link), here(c))
+            link = load(link + 8)
+        }
+        store(c + 72, prev)
+        give 0
+    }
+    when eat(c, "next") {
+        when load(c + 72) == 0 { abortBuild(c, "next outside loop") }
+        resolve(c, jump(c), load(load(c + 72)))
+        give 0
+    }
+    when eat(c, "break") {
+        current := load(c + 72)
+        when current == 0 { abortBuild(c, "break outside loop") }
+        link := reserve(c, 16)
+        store(link, jump(c))
+        store(link + 8, load(current + 8))
+        store(current + 8, link)
+        give 0
+    }
+    when eat(c, "give") {
+        expression(c, 1)
+        emit(c, 201)
+        emit(c, 195)
+        give 0
+    }
+    when eat(c, "stop") {
+        expression(c, 1)
+        emit(c, 80)
+        callUser(c, "exitProcess", 1)
+        give 0
+    }
+    when eat(c, "out") {
+        ty := expression(c, 1)
+        emit(c, 80)
+        when ty == 1 {
+            callUser(c, "lineText", 1)
+        } otherwise {
+            callUser(c, "lineNumber", 1)
+        }
+        give 0
+    }
+    when kindAt(c) != 1 { abortBuild(c, "statement expected") }
+    following := load(load(load(c) + 16))
+    when same(following, "(") {
+        expression(c, 1)
+        give 0
+    }
+    name := identifier(c)
+    op := take(c)
+    when same(op, ":=") or same(op, "::") {
+        when findSymbol(load(c + 24), name) != 0 { abortBuild(c, "duplicate variable") }
+        ty := expression(c, 1)
+        size := load(c + 48) + 8
+        store(c + 48, size)
+        symbol(c, c + 24, name, -size, ty + 2 * same(op, "::"))
+        localOp(c, 137, -size)
+    } otherwise {
+        when not same(op, "=") { abortBuild(c, "assignment expected") }
+        entry := variable(c, name)
+        when load(entry + 24) >= 2 { abortBuild(c, "constant assignment") }
+        expression(c, 1)
+        localOp(c, 137, load(entry + 16))
+    }
+}
+functionStart(c) -> {
+    store(c + 24, 0)
+    store(c + 48, 0)
+    emit(c, 85)
+    emit(c, 72)
+    emit(c, 137)
+    emit(c, 229)
+    emit(c, 72)
+    emit(c, 129)
+    emit(c, 236)
+    word32(c, 0)
+    give here(c) - 4
+}
+functionEnd(c, fix) -> {
+    patch32(load(c + 8) + fix, load(c + 48))
+    emit(c, 49)
+    emit(c, 192)
+    emit(c, 201)
+    emit(c, 195)
+}
+definition(c) -> {
+    name := identifier(c)
+    when findSymbol(load(c + 32), name) != 0 { abortBuild(c, "duplicate function") }
+    hereFn := here(c)
+    fix := functionStart(c)
+    need(c, "(")
+    count := 0
+    when not eat(c, ")") {
+        loop {
+            param := identifier(c)
+            when findSymbol(load(c + 24), param) != 0 { abortBuild(c, "duplicate parameter") }
+            symbol(c, c + 24, param, 0, 0)
+            count = count + 1
+            when eat(c, ")") { break }
+            need(c, ",")
+        }
+    }
+    symbol(c, c + 32, name, hereFn, count)
+    item := load(c + 24)
+    offset := 16
+    loop {
+        when item == 0 { break }
+        store(item + 16, offset)
+        offset = offset + 8
+        item = load(item + 8)
+    }
+    need(c, "->")
+    when same(peek(c), "{") {
+        body(c)
+    } otherwise {
+        expression(c, 1)
+        emit(c, 201)
+        emit(c, 195)
+    }
+    functionEnd(c, fix)
+}
+isFunction(c) -> {
+    item := load(c)
+    when kindAt(c) != 1 or not same(load(load(item + 16)), "(") { give 0 }
+    item = load(item + 16)
+    loop {
+        item = load(item + 16)
+        when item == 0 or byte(load(item)) == 0 { give 0 }
+        when same(load(item), ")") { give same(load(load(item + 16)), "->") or same(load(load(item + 16)), ":") }
+        when same(load(item), "(") { give 0 }
+    }
+}
+// ELF64 header, a single RX image and an explicit non-executable stack.
+header(c, start) -> {
+    image := load(c + 8)
+    patch32(image, 1179403647)
+    poke(image + 4, 2)
+    poke(image + 5, 1)
+    poke(image + 6, 1)
+    poke(image + 16, 2)
+    poke(image + 18, 62)
+    poke(image + 20, 1)
+    store(image + 24, 4194304 + start)
+    store(image + 32, 64)
+    poke(image + 52, 64)
+    poke(image + 54, 56)
+    moveBytes(image+232,"Orku-System-ELF",15)
+    poke(image + 56, 3)
+    poke(image + 176, 1)
+    poke(image + 180, 6)
+    store(image + 192, 33554432)
+    store(image + 200, 33554432)
+    store(image + 216, 4096)
+    store(image + 224, 4096)
+    poke(image + 64, 1)
+    poke(image + 68, 5)
+    store(image + 80, 4194304)
+    store(image + 88, 4194304)
+    store(image + 96, here(c))
+    store(image + 104, here(c))
+    store(image + 112, 4096)
+    patch32(image + 120, 1685382481)
+    poke(image + 124, 6)
+    store(image + 168, 16)
+}
+compile(c, source) -> {
+    image := alloc(16777216)
+    store(c + 8, image)
+    rt := load(c + 88)
+    rtLen := length(rt)
+    moveBytes(image + 256, rt, rtLen)
+    store(c + 16, 257 + rtLen)
+    lexSource(c, rt)
+    loop {
+        when byte(peek(c)) == 0 { break }
+        definition(c)
+    }
+    when byte(source)==239 and byte(source+1)==187 and byte(source+2)==191 { source = source+3 }
+    lexSource(c, source)
+    systemMode := load(c+96)
+    when same(peek(c),"use") and same(load(load(load(c)+16)), "system") {
+        take(c)
+        take(c)
+        systemMode = 1
+    }
+    store(c+208,1)
+    when systemMode {
+    loop {
+        when not isFunction(c) { break }
+        definition(c)
+    }
+    } otherwise {
+        coreDefs(c)
+    }
+    start := here(c)
+    // r15 is the original process stack (argc and argv).
+    emit(c, 73)
+    emit(c, 137)
+    emit(c, 231)
+    emit(c, 232)
+    entryFix := here(c)
+    word32(c, 0)
+    immediate(c, 0)
+    emit(c, 80)
+    callUser(c, "exitProcess", 1)
+    resolve(c, entryFix, here(c))
+    frame := functionStart(c)
+    when systemMode {
+    loop {
+        when byte(peek(c)) == 0 { break }
+        statement(c)
+    }
+    } otherwise {
+        coreRoot(c)
+    }
+    functionEnd(c, frame)
+    patch := load(c + 40)
+    loop {
+        when patch == 0 { break }
+        fn := findSymbol(load(c + 32), load(patch))
+        when fn == 0 {
+            writeText(2, load(patch))
+            abortBuild(c, "unknown function")
+        }
+        arity(c, load(patch + 24), load(fn + 24))
+        resolve(c, load(patch + 16), load(fn + 16))
+        patch = load(patch + 8)
+    }
+    header(c, start)
+}
+defaultName(path) -> {
+    n := length(path)
+    when n < 5 or not same(path + n - 4, ".ork") {
+        lineText("expected .ork or -o target")
+        exitProcess(2)
+    }
+    dest := alloc(n)
+    moveBytes(dest, path, n - 4)
+    give dest
+}
+// Use a memory file to run the exact executable produced by build.
+execute(c) -> {
+    fd := sys(319,"orku",1,0,0,0,0)
+    when fd<0 or not writeBytes(fd,load(c+8),here(c)) { abortBuild(c,"memfd failed") }
+    argv := reserve(c,24)
+    store(argv,load(c+56))
+    sys(322,fd,"",argv,argv+16,4096,0)
+    abortBuild(c,"execveat failed")
+}
+writeProgram(c,dest) -> {
+    // Create beside the destination and publish only after a complete write.
+    suffix := ".orku-new"
+    path := reserve(c,length(dest)+length(suffix)+1)
+    moveBytes(moveBytes(path,dest,length(dest)),suffix,length(suffix))
+    fd := sys(2,path,193,384,0,0,0)
+    when fd<0 { abortBuild(c,"cannot create temporary output") }
+    ok := writeBytes(fd,load(c+8),here(c))
+    when ok { ok = sys(91,fd,448,0,0,0,0)==0 }
+    when sys(3,fd,0,0,0,0,0)!=0 { ok = 0 }
+    when ok {
+        // link first, no clobber. On collision verify the existing signature.
+        when sys(86,path,dest,0,0,0,0)==0 {
+            sys(87,path,0,0,0,0,0)
+            give 0
+        }
+        prior := sys(2,dest,133120,0,0,0,0)
+        when prior>=0 {
+            magic := reserve(c,256)
+            n := sys(0,prior,magic,256,0,0,0)
+            sys(3,prior,0,0,0,0,0)
+            when n==256 and load(magic)==282584257676671 and same(magic+232,"Orku-System-ELF") {
+                when sys(82,path,dest,0,0,0,0)==0 { give 0 }
+            }
+        }
+    }
+    sys(87,path,0,0,0,0,0)
+    abortBuild(c,"cannot replace destination")
+}
+
+main(args) -> {
+    count := load(args)
+    when count == 2 and same(load(args + 16), "--version") {
+        lineText("orku 0.1.0-alpha.4-selfhost")
+        give 0
+    }
+    when count != 3 and count != 5 {
+        lineText("usage: orku build source.ork [-o dest] | check/run/ir source.ork | bootstrap compiler.ork runtime.ork dest")
+        give 2
+    }
+    command := load(args + 16)
+    path := load(args + 24)
+    c := alloc(67108864)
+    store(c + 64, c + 512)
+    store(c + 56, path)
+    s := alloc(1048576)
+    n := readSource(path, s, 1048576)
+    when n < 0 or length(s) != n {
+        abortBuild(c, "cannot read source (1 MiB limit, no NUL)")
+    }
+    rt := runtimeSource()
+    rebuilding := same(command, "bootstrap")
+    when rebuilding {
+        when count != 5 { give 2 }
+        rt = alloc(1048576)
+        size := readSource(load(args + 32), rt, 1048576)
+        when size <= 0 or length(rt) != size { abortBuild(c, "cannot read runtime") }
+    }
+    store(c+96, rebuilding)
+    store(c + 88, rt)
+    store(c+200,same(command,"ir"))
+    compile(c, s)
+    when same(command,"run") and count==3 { execute(c) }
+    when same(command,"ir") and count==3 { showIR(c) give 0 }
+    when same(command, "check") and count == 3 { give 0 }
+    when not rebuilding and not same(command, "build") { give 2 }
+    dest := 0
+    when count == 5 {
+        when not rebuilding and not same(load(args + 32), "-o") { give 2 }
+        dest = load(args + 40)
+    } otherwise {
+        dest = defaultName(path)
+    }
+    give writeProgram(c,dest)
+}
