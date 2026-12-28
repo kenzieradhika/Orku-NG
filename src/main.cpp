@@ -2,7 +2,7 @@
 
 int main(int argc,char** argv){
     if(argc==2&&string(argv[1])=="--version"){
-        cout<<"orku 0.1.0-alpha.5\n";return 0;
+        cout<<"orku 0.1.0-alpha.6\n";return 0;
     }
     bool dump=argc==3&&string(argv[1])=="ir";
     bool build=argc>=3&&string(argv[1])=="build";

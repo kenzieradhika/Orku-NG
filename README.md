@@ -1,6 +1,6 @@
 # Orku NG
 
-**0.1.0-alpha.5** · Implementasi awal Orku Core untuk Linux
+**0.1.0-alpha.6** · Implementasi awal Orku Core untuk Linux
 
 Orku membaca program `.ork` tanpa PHP. Tulis skrip langsung di tingkat berkas, beri anotasi tipe saat diperlukan, dan periksa program sebelum menjalankannya.
 
@@ -69,12 +69,13 @@ Hasilnya ELF statis untuk arsitektur Linux host. Salin executable ke mesin Linux
 - Fungsi `->`, `give`, rekursi bertipe, pipeline, interpolasi, dan input.
 - `when`, `otherwise`, `check`, `times`, `each`, `loop`, `break`, dan `next`.
 - List, record, rentang inklusif, durasi, `len`, `int`, `str`, modul `math` dan `file`.
-- Modul `text`: `trim`, `upper`/`lower` (ASCII), `contains`, `starts`, `ends`, `split`, `join`, `replace`. Pemisah kosong pada `split` gagal sebagai Result.
+- Modul `text`: `trim`, `upper`/`lower` (ASCII), `contains`, `starts`, `ends`, `indexOf`, `count`, `chars`, `split`, `join`, `replace`. Pemisah kosong pada `split` gagal sebagai Result.
 - Modul `file`: `read`, `exists`, `write`, `append`, `remove`. `write`, `append`, dan `remove` menghasilkan Result[Bool].
 - Modul `math`: `abs`, `min`, `max`, `gcd`, `lcm`, `sign`. Modul `time`: `now`, `monotonic` (milidetik).
-- Modul `list`: `reverse`, `append`, `slice` (Result), `sortInt`, `sortString`, `contains`.
+- Modul `list`: `reverse`, `concat`, `append`, `slice` (Result), `sortInt`, `sortString`, `contains`.
 - Modul `path`: `join`, `dirname`, `basename`, `ext`, `isAbs` (gaya POSIX).
 - Modul `os`: `env`, `cwd`. Modul `hex`: `encode`, `decode` (Result).
+- Modul `base64`: `encode`, `decode` (Result). Modul `url`: `encode`, `decode` (Result).
 - Diagnostik dengan kode, lokasi sumber dan pesan bahasa Indonesia.
 
 ## Cara kerja dan batasan

@@ -171,6 +171,50 @@ v := os.env("ORKU_MISSING_ENV_XYZ") else {
     stop 0
 }
 out v''', 'tidak ada\n')
+add('base64-ops', '''use base64
+out base64.encode("hi")
+out base64.encode("hello world")
+d := base64.decode("aGVsbG8gd29ybGQ=") else {
+    out "b64 gagal"
+    stop 1
+}
+out d
+empty := base64.decode("") else {
+    stop 2
+}
+out len(empty)
+out "kosong"''', 'aGk=\naGVsbG8gd29ybGQ=\nhello world\n0\nkosong\n')
+add('base64-decode-bad', '''use base64
+x := base64.decode("aGVsbG8")
+out x''', '', 1, 'R306')
+add('url-ops', '''use url
+out url.encode("a b/世界?x=1")
+u := url.decode("a%20b%2F%E4%B8%96%E7%95%8C%3Fx%3D1") else {
+    out "url gagal"
+    stop 1
+}
+out u
+bad := url.decode("%zz") else {
+    out "url bad"
+    stop 0
+}
+out "unreachable"''', 'a%20b%2F%E4%B8%96%E7%95%8C%3Fx%3D1\na b/世界?x=1\nurl bad\n')
+add('url-decode-bad', '''use url
+x := url.decode("%")
+out x''', '', 1, 'R306')
+add('text-extra', '''use text
+out text.indexOf("a世界b", "b")
+out text.indexOf("abc", "z")
+out text.count("aaaa", "aa")
+out text.count("abc", "")
+parts := text.chars("a世b")
+out len(parts)
+out parts[1]''', '3\n-1\n2\n0\n3\n世\n')
+add('list-concat', '''use list
+xs := list.concat([1, 2], [3, 4])
+out len(xs)
+out xs[3]
+out list.concat(["a"], ["b"])[1]''', '4\n4\nb\n')
 
 if __name__ == "__main__":
     results = [test(c, m) for c in cases for m in ('check', 'run')]

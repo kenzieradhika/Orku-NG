@@ -156,7 +156,11 @@ struct Lower {
                 {"path.dirname",PathDirname},{"path.basename",PathBasename},
                 {"path.ext",PathExt},{"path.isAbs",PathIsAbs},{"os.env",OsEnv},
                 {"os.cwd",OsCwd},{"hex.encode",HexEncode},{"hex.decode",HexDecode},
-                {"file.remove",FileRemove}};
+                {"file.remove",FileRemove},{"base64.encode",Base64Encode},
+                {"base64.decode",Base64Decode},{"url.encode",UrlEncode},
+                {"url.decode",UrlDecode},{"text.indexOf",TextIndexOf},
+                {"text.count",TextCount},{"text.chars",TextChars},
+                {"list.concat",ListConcat}};
             int id=emit(Builtin,t,slot(),args.empty()?-1:args[0],
                         args.size()>1?args[1]:-1,lib.at(name));
             if(args.size()>2) fn.code.back().x.c=args[2];

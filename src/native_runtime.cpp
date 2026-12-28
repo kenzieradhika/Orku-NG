@@ -405,9 +405,11 @@ static V writeFile(Block* path,Block* content,bool append){
 static V timeValue(int clock,D* d){
     long ts[2]={0,0};
     if(sys(228,clock,long(ts))<0) error(d,"R302","Waktu gagal");
-    UI ms=UI(U(ts[0]))*1000+UI(U(ts[1]))/1000000;
-    if(ms>=(UI(1)<<63)) error(d,"R302","Waktu di luar jangkauan");
-    return scalar(U(ms));
+    U sec=U(ts[0]),nsec=U(ts[1]);
+    if(sec>=(U(-1))/1000) error(d,"R302","Waktu di luar jangkauan");
+    U ms=sec*1000+nsec/1000000;
+    if(ms>=(U(1)<<63)) error(d,"R302","Waktu di luar jangkauan");
+    return scalar(ms);
 }
 static V listCopy(Block* a){
     U n=a->size;V v=scalar(0,List);v.heap=block(sizeof(Entry)*n);v.heap->size=n;
@@ -592,6 +594,141 @@ static V removeFile(Block* path){
     if(hasNul(path)) return failedKind(Bool);
     return sys(87,long(data(path)))==0?scalar(1,Bool):failedKind(Bool);
 }
+static U findBytes(const char* s,U n,const char* p,U m){
+    if(!m) return 0;
+    if(m>n) return U(-1);
+    for(U i=0;i+m<=n;i++) if(matchAt(s+i,p,m)) return i;
+    return U(-1);
+}
+static V textIndexOf(Block* a,Block* needle){
+    U pos=findBytes(data(a),a->size,data(needle),needle->size);
+    if(pos==U(-1)) return scalar(-1);
+    const char* s=data(a);U idx=0;
+    for(U i=0;i<pos;i++) idx+=(s[i]&192)!=128;
+    return scalar(idx);
+}
+static V textCount(Block* a,Block* needle){
+    U m=needle->size;
+    if(!m) return scalar(0);
+    const char* s=data(a);const char* p=data(needle);
+    U n=a->size,count=0,pos=0;
+    while(pos+m<=n){
+        if(matchAt(s+pos,p,m)){++count;pos+=m;}else ++pos;
+    }
+    return scalar(count);
+}
+static V textChars(Block* a){
+    const char* s=data(a);U n=a->size,count=0;
+    for(U i=0;i<n;i++) count+=(s[i]&192)!=128;
+    V v=scalar(0,List);v.heap=block(sizeof(Entry)*count);
+    U i=0;
+    while(i<n){
+        U len=((unsigned char)s[i])<128?1:((unsigned char)s[i])<224?2:((unsigned char)s[i])<240?3:4;
+        if(i+len>n) len=n-i;
+        auto& e=entries(v.heap)[v.heap->size];e.key=v.heap->size;e.value=text(s+i,len);
+        ++v.heap->size;i+=len;
+    }
+    return v;
+}
+static V listConcat(Block* a,Block* b){
+    U an=a->size,bn=b->size,count=an+bn;
+    V v=scalar(0,List);v.heap=block(sizeof(Entry)*count);v.heap->size=count;
+    for(U i=0;i<an;i++){
+        auto& e=entries(v.heap)[i];e.key=i;e.value=entries(a)[i].value;retain(e.value);
+    }
+    for(U i=0;i<bn;i++){
+        auto& e=entries(v.heap)[an+i];e.key=an+i;e.value=entries(b)[i].value;retain(e.value);
+    }
+    return v;
+}
+static int b64val(char c){
+    if(c>='A'&&c<='Z') return c-'A';
+    if(c>='a'&&c<='z') return c-'a'+26;
+    if(c>='0'&&c<='9') return c-'0'+52;
+    if(c=='+') return 62;
+    if(c=='/') return 63;
+    return -1;
+}
+static V base64Encode(Block* a,D* d){
+    U n=a->size;
+    if(n>U(-1)-2) error(d,"R302","String terlalu besar");
+    U groups=(n+2)/3;
+    if(groups>U(-1)/4) error(d,"R302","String terlalu besar");
+    U outN=groups*4;
+    V v=scalar(0,String);v.heap=block(outN+1);v.heap->size=outN;
+    static const char tab[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const Byte* s=(const Byte*)data(a);char* dst=data(v.heap);U j=0;
+    for(U i=0;i<n;i+=3){
+        U x=U(s[i])<<16;bool b1=i+1<n,b2=i+2<n;
+        if(b1) x|=U(s[i+1])<<8;
+        if(b2) x|=U(s[i+2]);
+        dst[j++]=tab[(x>>18)&63];dst[j++]=tab[(x>>12)&63];
+        dst[j++]=b1?tab[(x>>6)&63]:'=';dst[j++]=b2?tab[x&63]:'=';
+    }
+    return v;
+}
+static V base64Decode(Block* a){
+    U n=a->size;
+    if(n%4) return failedKind(String);
+    U groups=n/4;
+    if(groups>U(-1)/3) return failedKind(String);
+    U maxOut=groups*3;
+    if(maxOut==U(-1)) return failedKind(String);
+    Block* b=block(maxOut+1);
+    char* dst=data(b);const char* s=data(a);U out=0;
+    for(U i=0;i<n;i+=4){
+        char c2=s[i+2],c3=s[i+3];
+        bool p2=c2=='=',p3=c3=='=';
+        if((p2&&!p3)||((p2||p3)&&i+4!=n)){
+            sys(11,long(b),sizeof(Block)+b->capacity);return failedKind(String);
+        }
+        int x0=b64val(s[i]),x1=b64val(s[i+1]);
+        int x2=p2?0:b64val(c2),x3=p3?0:b64val(c3);
+        if(x0<0||x1<0||x2<0||x3<0){
+            sys(11,long(b),sizeof(Block)+b->capacity);return failedKind(String);
+        }
+        U x=(U(x0)<<18)|(U(x1)<<12)|(U(x2)<<6)|U(x3);
+        dst[out++]=char((x>>16)&255);
+        if(!p2) dst[out++]=char((x>>8)&255);
+        if(!p3) dst[out++]=char(x&255);
+    }
+    if(!utf8(dst,out)){sys(11,long(b),sizeof(Block)+b->capacity);return failedKind(String);}
+    V v=scalar(0,String);v.heap=b;b->size=out;return v;
+}
+static bool unreserved(unsigned char c){
+    return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c=='.'||c=='~';
+}
+static V urlEncode(Block* a,D* d){
+    static const char hd[]="0123456789ABCDEF";
+    const unsigned char* s=(const unsigned char*)data(a);U n=a->size;
+    UI total=0;
+    for(U i=0;i<n;i++) total+=unreserved(s[i])?1:3;
+    if(total>=(UI(1)<<64)) error(d,"R302","String terlalu besar");
+    U outN=U(total);
+    V v=scalar(0,String);v.heap=block(outN+1);v.heap->size=outN;
+    char* dst=data(v.heap);U j=0;
+    for(U i=0;i<n;i++){
+        unsigned char c=s[i];
+        if(unreserved(c)) dst[j++]=char(c);
+        else{dst[j++]='%';dst[j++]=hd[c>>4];dst[j++]=hd[c&15];}
+    }
+    return v;
+}
+static int hexNibble(char c);
+static V urlDecode(Block* a){
+    U n=a->size;Block* b=block(n+1);char* dst=data(b);
+    const char* s=data(a);U out=0;
+    for(U i=0;i<n;){
+        if(s[i]=='%'){
+            if(i+2>=n){sys(11,long(b),sizeof(Block)+b->capacity);return failedKind(String);}
+            int hi=hexNibble(s[i+1]),lo=hexNibble(s[i+2]);
+            if(hi<0||lo<0){sys(11,long(b),sizeof(Block)+b->capacity);return failedKind(String);}
+            dst[out++]=char((hi<<4)|lo);i+=3;
+        }else dst[out++]=s[i++];
+    }
+    if(!utf8(dst,out)){sys(11,long(b),sizeof(Block)+b->capacity);return failedKind(String);}
+    V v=scalar(0,String);v.heap=b;b->size=out;return v;
+}
 OP(Builtin){
     V v{};
     int m=d->mode;
@@ -637,7 +774,11 @@ OP(Builtin){
             }
         }else if(m==Sign){
             I x=integer(a);v=scalar(x<0?-1:x>0?1:0);
-        }else if(m==ListReverse) v=listReverse(a.heap);
+        }else if(m==TextIndexOf) v=textIndexOf(a.heap,f[d->b].heap);
+        else if(m==TextCount) v=textCount(a.heap,f[d->b].heap);
+        else if(m==TextChars) v=textChars(a.heap);
+        else if(m==ListReverse) v=listReverse(a.heap);
+        else if(m==ListConcat) v=listConcat(a.heap,f[d->b].heap);
         else if(m==ListAppend) v=listAppend(a.heap,f[d->b]);
         else if(m==ListSlice) v=listSlice(a.heap,f[d->b],f[d->c]);
         else if(m==ListSortInt) v=listSortInt(a.heap);
@@ -655,6 +796,10 @@ OP(Builtin){
         else if(m==OsEnv) v=envValue(a.heap);
         else if(m==HexEncode) v=hexEncode(a.heap,d);
         else if(m==HexDecode) v=hexDecode(a.heap);
+        else if(m==Base64Encode) v=base64Encode(a.heap,d);
+        else if(m==Base64Decode) v=base64Decode(a.heap);
+        else if(m==UrlEncode) v=urlEncode(a.heap,d);
+        else if(m==UrlDecode) v=urlDecode(a.heap);
     }
     replace(f[d->dst],v);
 }

@@ -81,7 +81,8 @@ struct Engine {
             "text.split","text.join","text.replace","time.now","time.monotonic","len","int","str",
             "list.reverse","list.append","list.slice","list.sortInt","list.sortString",
             "list.contains","path.join","path.dirname","path.basename","path.ext","path.isAbs",
-            "os.env","os.cwd","hex.encode","hex.decode"};
+            "os.env","os.cwd","hex.encode","hex.decode","base64.encode","base64.decode",
+            "url.encode","url.decode","text.indexOf","text.count","text.chars","list.concat"};
         if(!known.count(name)) fail(t,"E101","Fungsi tidak ditemukan "+name);
         if(name=="os.cwd"){
             require(args.empty(),t);
@@ -189,10 +190,44 @@ struct Engine {
             }
             return {"String",0,move(r)};
         }
+        if(name=="text.indexOf"||name=="text.count"){
+            require(args.size()==2&&a.type=="String"&&args[1].type=="String",t);
+            if(checking) return Value("Int");
+            auto& needle=args[1].str;
+            if(name=="text.count"){
+                if(needle.empty()) return {"Int",0};
+                Wide n=0;size_t pos=0;
+                while((pos=a.str.find(needle,pos))!=string::npos){++n;pos+=needle.size();}
+                return {"Int",n};
+            }
+            auto pos=a.str.find(needle);
+            if(pos==string::npos) return {"Int",-1};
+            Wide idx=0;
+            for(size_t i=0;i<pos;i++) if(((unsigned char)a.str[i]&192)!=128) ++idx;
+            return {"Int",idx};
+        }
+        if(name=="text.chars"){
+            require(args.size()==1&&a.type=="String",t);
+            Value v("[String]");
+            if(checking) return v;
+            for(size_t i=0;i<a.str.size();){
+                unsigned char c=(unsigned char)a.str[i];
+                size_t len=c<128?1:c<224?2:c<240?3:4;
+                if(i+len>a.str.size()) len=a.str.size()-i;
+                v.items.emplace_back("String",0,a.str.substr(i,len));
+                i+=len;
+            }
+            return v;
+        }
         if(name=="list.reverse"){
             require(args.size()==1&&isList(a.type),t);
             if(checking) return Value(a.type);
             Value v=a;reverse(v.items.begin(),v.items.end());return v;
+        }
+        if(name=="list.concat"){
+            require(args.size()==2&&isList(a.type)&&a.type==args[1].type,t);
+            if(checking) return Value(a.type);
+            Value v=a;v.items.insert(v.items.end(),args[1].items.begin(),args[1].items.end());return v;
         }
         if(name=="list.append"){
             require(args.size()==2&&isList(a.type)&&args[1].type==inner(a.type),t);
@@ -301,6 +336,84 @@ struct Engine {
                 int hi=nib(a.str[2*i]),lo=nib(a.str[2*i+1]);
                 if(hi<0||lo<0){v.failed=true;return v;}
                 r[i]=char((hi<<4)|lo);
+            }
+            if(!validUTF(r)){v.failed=true;return v;}
+            v.str=move(r);
+            return v;
+        }
+        if(name=="base64.encode"||name=="base64.decode"){
+            require(args.size()==1&&a.type=="String",t);
+            if(name=="base64.encode"){
+                if(checking) return Value("String");
+                static const char* tab="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                string r;r.reserve(((a.str.size()+2)/3)*4);
+                for(size_t i=0;i<a.str.size();i+=3){
+                    unsigned x=(unsigned char)a.str[i]<<16;
+                    bool b1=i+1<a.str.size(),b2=i+2<a.str.size();
+                    if(b1) x|=(unsigned char)a.str[i+1]<<8;
+                    if(b2) x|=(unsigned char)a.str[i+2];
+                    r+=tab[(x>>18)&63];r+=tab[(x>>12)&63];
+                    r+=b1?tab[(x>>6)&63]:'=';r+=b2?tab[x&63]:'=';
+                }
+                return {"String",0,move(r)};
+            }
+            Value v("String");
+            if(checking) return v;
+            if(a.str.size()%4){v.failed=true;return v;}
+            auto val=[](char c)->int{
+                if(c>='A'&&c<='Z') return c-'A';
+                if(c>='a'&&c<='z') return c-'a'+26;
+                if(c>='0'&&c<='9') return c-'0'+52;
+                if(c=='+') return 62;
+                if(c=='/') return 63;
+                return -1;
+            };
+            string r;r.reserve(a.str.size()/4*3);
+            for(size_t i=0;i<a.str.size();i+=4){
+                char c2=a.str[i+2],c3=a.str[i+3];
+                bool p2=c2=='=',p3=c3=='=';
+                if((p2&&!p3)||((p2||p3)&&i+4!=a.str.size())){v.failed=true;return v;}
+                int x0=val(a.str[i]),x1=val(a.str[i+1]);
+                int x2=p2?0:val(c2),x3=p3?0:val(c3);
+                if(x0<0||x1<0||x2<0||x3<0){v.failed=true;return v;}
+                unsigned x=(x0<<18)|(x1<<12)|(x2<<6)|x3;
+                r+=char((x>>16)&255);
+                if(!p2) r+=char((x>>8)&255);
+                if(!p3) r+=char(x&255);
+            }
+            if(!validUTF(r)){v.failed=true;return v;}
+            v.str=move(r);
+            return v;
+        }
+        if(name=="url.encode"||name=="url.decode"){
+            require(args.size()==1&&a.type=="String",t);
+            if(name=="url.encode"){
+                if(checking) return Value("String");
+                static const char* hd="0123456789ABCDEF";
+                string r;
+                for(unsigned char c:a.str){
+                    if((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||
+                       c=='-'||c=='_'||c=='.'||c=='~') r+=char(c);
+                    else{r+='%';r+=hd[c>>4];r+=hd[c&15];}
+                }
+                return {"String",0,move(r)};
+            }
+            Value v("String");
+            if(checking) return v;
+            auto nib=[](char c)->int{
+                if(c>='0'&&c<='9') return c-'0';
+                if(c>='a'&&c<='f') return c-'a'+10;
+                if(c>='A'&&c<='F') return c-'A'+10;
+                return -1;
+            };
+            string r;
+            for(size_t i=0;i<a.str.size();){
+                if(a.str[i]=='%'){
+                    if(i+2>=a.str.size()){v.failed=true;return v;}
+                    int hi=nib(a.str[i+1]),lo=nib(a.str[i+2]);
+                    if(hi<0||lo<0){v.failed=true;return v;}
+                    r+=char((hi<<4)|lo);i+=3;
+                }else r+=a.str[i++];
             }
             if(!validUTF(r)){v.failed=true;return v;}
             v.str=move(r);
@@ -438,7 +551,8 @@ struct Engine {
     bool fallible(const Node& a){
         if(a.op!="call") return false;
         auto s=callee(a[0]);return s=="int"||s=="file.read"||s=="file.write"||s=="file.append"||
-               s=="file.remove"||s=="text.split"||s=="list.slice"||s=="os.env"||s=="os.cwd"||s=="hex.decode";
+               s=="file.remove"||s=="text.split"||s=="list.slice"||s=="os.env"||s=="os.cwd"||
+               s=="hex.decode"||s=="base64.decode"||s=="url.decode";
     }
     Value eval(const Node& a,Env& env,string expected="",bool allowResult=false){
         auto value=evaluate(a,env,expected,allowResult);
@@ -703,7 +817,7 @@ struct Engine {
             if(!names.insert(s).second||integers.count(s)||primitives.count(s)) fail(a.t,"E102","Nama duplikat");
             if(a.op=="use"){
                 if(s!="file"&&s!="math"&&s!="text"&&s!="time"&&s!="list"&&s!="path"&&
-                   s!="os"&&s!="hex") fail(a.t,"E101","Modul tidak ditemukan");
+                   s!="os"&&s!="hex"&&s!="base64"&&s!="url") fail(a.t,"E101","Modul tidak ditemukan");
                 modules.insert(s);
             }else if(a.op=="type") records[s]=&a;
             else {
