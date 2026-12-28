@@ -6,7 +6,7 @@ Ekstensi eksperimental ini melengkapi draf Core. Gunakan Linux x86-64. Jalankan 
 |---|---|---|
 | Pustaka dasar, modul lokal dan paket | Ya | Ya |
 | try, catch, raise, together | Ya | Ya |
-| http, web, sqlite, json.encode, json.decode | Ya | E020 |
+| http, web, sqlite, postgres, mysql, json.encode, json.decode | Ya | E020 |
 
 ## Pustaka dasar
 

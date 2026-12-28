@@ -161,7 +161,7 @@ struct Lower {
             }
             static const map<string,int> lib={{"len",Length},{"int",ParseInt},{"file.read",ReadFile},
                 {"math.abs",Abs},{"math.min",Min},{"math.max",Max}};
-            if(name.starts_with("sqlite.")||name=="json.encode"||name=="json.decode")
+            if(name.starts_with("sqlite.")||name.starts_with("postgres.")||name.starts_with("mysql.")||name=="json.encode"||name=="json.decode")
                 fail(t,"E020",name+" hanya tersedia di interpreter");
             if(name.starts_with("http.")) fail(t,"E020","HTTP hanya tersedia di interpreter");
             int opId=operations.count(name)?operations.at(name).op:lib.at(name);

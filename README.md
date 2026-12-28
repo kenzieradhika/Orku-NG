@@ -27,6 +27,8 @@ Total Rp20000
 
 [API menu alpha.8](docs/Web.md) menunjukkan cara membuat, membaca, memperbarui, dan menghapus data di SQLite melalui HTTP lokal. Gunakan `./orku check examples/menu_api.ork` untuk memeriksa kode tanpa menjalankan server. Modul web, sqlite dan konversi JSON bertipe masih khusus interpreter. SQLite memerlukan `libsqlite3.so.0` dan glibc yang kompatibel untuk menjalankan contoh serta pengujian integrasi.
 
+[Relasi SQLite dan adaptor PostgreSQL serta MySQL](docs/Databases.md) tersedia di interpreter. Tes server PostgreSQL dan MySQL masih menunggu lingkungan integrasi.
+
 [Alat pengembangan alpha.7](docs/DeveloperTools.md) mencakup formatter, lint, pengujian, benchmark, dokumentasi, debugger, LSP, dan katalog paket berversi. Coba `./orku --help`, `./orku test` dan `./orku debug examples/order.ork` setelah menjalankan `make`.
 
 [Perkembangan menuju 1.0](docs/Roadmap.md) memuat sintaks enum, struct, metode, generik, dan Option. Coba `./orku run examples/order.ork`.

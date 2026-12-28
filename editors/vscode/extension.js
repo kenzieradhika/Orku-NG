@@ -8,7 +8,11 @@ const modules = {
     web: ['route(method, path, handler)', 'before(filter)', 'serve(port, count)', 'https(port, count, cert, key)',
           'socket(path, handler)', 'requireBearer(envName)', 'header(name)',
           'status(code)', 'json(value)', 'render(template, record)'],
-    sqlite: ['migrate(path, version, statements)', 'exec(path, sql)', 'query(path, sql)',
+    mysql: ['query(profile, sql, params)', 'exec(profile, sql, params)'],
+    postgres: ['query(profile, sql, params)', 'exec(profile, sql, params)'],
+    sqlite: ['hasMany(db, table, foreignKey, source, model)', 'belongsTo(db, table, foreignKey, source, model)',
+             'manyToMany(db, table, link, sourceKey, targetKey, source, model)',
+             'migrate(path, version, statements)', 'exec(path, sql)', 'query(path, sql)',
              'all(path, table)', 'insert(path, table, record)', 'find(path, table, id, model)',
              'rows(path, table, model)', 'update(path, table, id, record)', 'delete(path, table, id)'],
     http: ['serve(port, body)', 'get(port, path)']

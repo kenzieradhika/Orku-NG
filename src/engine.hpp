@@ -3,6 +3,7 @@
 #include "library.hpp"
 #include "http.hpp"
 #include "sqlite.hpp"
+#include "remote_db.hpp"
 #include "web.hpp"
 #include <future>
 #include <functional>
@@ -170,7 +171,10 @@ struct Engine {
         fail(t,"E101","Operasi web tidak dikenal");
     }
     Value builtin(string name,Token t,const vector<Value>& args){
+        if(name.starts_with("postgres.")||name.starts_with("mysql.")) return remote_db::call(name,args,t,checking);
         if(name.starts_with("web.")) return webCall(name,t,args);
+        if(name=="sqlite.belongsTo"||name=="sqlite.hasMany"||name=="sqlite.manyToMany")
+            return db::relation(name,args,t,checking,records,enums);
         if(name=="sqlite.find"||name=="sqlite.rows"||name=="sqlite.update"||name=="sqlite.delete")
             return db::mapped(name,args,t,checking,records,enums);
         if(name.starts_with("sqlite.")) return db::call(name,args,t,checking);
@@ -694,7 +698,7 @@ struct Engine {
             auto s=a.t.s;
             if(!names.insert(s).second||integers.count(s)||primitives.count(s)) fail(a.t,"E102","Nama duplikat");
             if(a.op=="use"){
-                if(s!="file"&&s!="math"&&s!="string"&&s!="time"&&s!="json"&&s!="sqlite"&&s!="web"&&s!="http") fail(a.t,"E101","Modul tidak ditemukan");
+                if(s!="file"&&s!="math"&&s!="string"&&s!="time"&&s!="json"&&s!="sqlite"&&s!="mysql"&&s!="postgres"&&s!="web"&&s!="http") fail(a.t,"E101","Modul tidak ditemukan");
                 modules.insert(s);
             }else if(a.op=="type"){
                 records[s]=&a;

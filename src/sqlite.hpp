@@ -269,4 +269,57 @@ inline Value mapped(const string& name,const vector<Value>& args,Token t,bool ch
         return result;
     }catch(const runtime_error& e){fail(t,"R311",e.what());}
 }
+
+// Resolve relationships in one SELECT. A belongsTo relation can use an
+// optional foreign key. hasMany and manyToMany use the source record's id.
+inline Value relation(const string& name,const vector<Value>& args,Token t,bool checking,
+                      const map<string,const Node*>& records,const map<string,set<string>>& enums){
+    bool one=name=="sqlite.belongsTo",join=name=="sqlite.manyToMany";
+    size_t index=join?5:3;
+    require(args.size()==index+2,t,"Jumlah argumen relasi salah");
+    for(size_t i=0;i<index;i++) require(args[i].type=="String",t);
+    auto& source=args[index];
+    auto& ty=args.back().type;
+    for(auto& type:{source.type,ty})
+        require(records.count(type)&&!enums.count(type)&&!records.at(type)->kids.empty(),t,"Relasi memerlukan record");
+    if(!one){
+        auto& fields=records.at(source.type)->kids;
+        require(any_of(fields.begin(),fields.end(),[](auto& f){return f.t.s=="id"&&canonical(f.type)=="Int";}),
+                t,"Record sumber memerlukan id Int");
+    }
+    Value result(one?"Option["+ty+"]":"["+ty+"]");
+    if(checking) return result;
+    try{
+        const auto& fields=source.fields;
+        string key=one?args[2].str:"id";
+        if(!fields.count(key)) throw runtime_error("Field relasi tidak ditemukan");
+        const Value* id=&fields.at(key);
+        if(one&&id->type=="Option[Int]"){
+            if(id->items.empty()) return result;
+            id=&id->items.front();
+        }
+        if(id->type!="Int") throw runtime_error("Kunci relasi harus Int");
+        string sql="SELECT ";
+        bool first=true;
+        for(auto& field:records.at(ty)->kids){
+            if(!first) sql+=',';
+            first=false;
+            sql+="dst."+identifier(field.t.s);
+        }
+        sql+=" FROM "+identifier(args[1].str)+" AS dst";
+        if(join){
+            sql+=" JOIN "+identifier(args[2].str)+" AS link ON link."+identifier(args[4].str)+"=dst.id";
+            sql+=" WHERE link."+identifier(args[3].str)+"=? ORDER BY dst.id";
+        }else if(one) sql+=" WHERE dst.id=? LIMIT 1";
+        else sql+=" WHERE dst."+identifier(args[2].str)+"=? ORDER BY dst.id";
+        Connection c(args[0].str,true);
+        Query q(c,sql);
+        q.bind(1,*id);
+        auto text=q.rows();
+        auto decoded=structured::Decoder(text,records,enums).decode("["+ty+"]");
+        if(decoded.items.empty()) throw runtime_error("Kolom relasi tidak cocok dengan tipe record");
+        result.items=move(decoded.items.front().items);
+        return result;
+    }catch(const runtime_error& e){fail(t,"R311",e.what());}
+}
 }

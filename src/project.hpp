@@ -4,7 +4,7 @@
 namespace project {
 const string header="[dependencies]\n",magic="Orku local packages 1\n";
 inline bool builtin(const string& s){
-    return s=="file"||s=="math"||s=="json"||s=="string"||s=="time"||s=="sqlite"||s=="web"||s=="http";
+    return s=="file"||s=="math"||s=="json"||s=="string"||s=="time"||s=="sqlite"||s=="mysql"||s=="postgres"||s=="web"||s=="http";
 }
 inline string read(const fs::path& path){
     if(!fs::is_regular_file(path)) throw runtime_error("Berkas tidak ditemukan: "+path.string());

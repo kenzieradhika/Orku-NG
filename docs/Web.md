@@ -77,3 +77,5 @@ Argumen params boleh dihilangkan bila tidak ada parameter. Gunakan satu pernyata
 ## Pengujian
 
 `python3 tests/web.py` menjalankan server dengan port sementara, memeriksa data melalui SQLite dari Python, memulai ulang server, menguji penolakan data salah, memeriksa rollback migrasi, dan menguji batas protokol. `orku check` tidak membuka database atau memulai server. Kompilasi fitur hosted dengan `build` dan `ir` menghasilkan E020.
+
+Lihat [relasi SQLite dan adaptor SQL](Databases.md) untuk memuat record terkait dan mencoba profil PostgreSQL atau MySQL lokal.
