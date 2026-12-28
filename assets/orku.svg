@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title"><title id="title">Orku</title><rect width="256" height="256" rx="54" fill="#081328"/><g transform="translate(13 13) scale(.9)"><g stroke-linejoin="round">
+<path fill="#57f3dd" d="M28 68 128 10 228 68 188 92 128 57 68 92 68 164 28 188Z"/>
+<path fill="#4f91ff" d="M28 188 68 164 128 199 188 164 188 92 228 68 228 188 128 246Z"/>
+<path fill="#fff" d="M95 106 113 95 163 124 163 132 113 161 95 150 133 128Z"/>
+<path fill="#93bfff" d="M128 199 188 164 228 188 128 246Z"/>
+</g></g></svg>
