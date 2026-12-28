@@ -1,0 +1,442 @@
+use "lexer.ork"
+use string
+
+// Preorder layout. width includes this node and all its descendants.
+struct Ast {
+    op String
+    text String
+    annotation String
+    generic String
+    width Int
+}
+
+struct Parsed {
+    pos Int
+    tree[Ast]
+}
+
+syntaxError() -> {
+    out "E010"
+    stop 2
+}
+
+tokenize(input: String): [String] -> {
+    size := len(input)
+    source := input + " \n  "
+    state := startStream(source)
+    tokens: [String] := []
+    loop {
+        state = readToken(source, size, state)
+        when state.previous == "" { break }
+        tokens = tokens + [state.previous]
+    }
+    give tokens + ["", "", "", "", ""]
+}
+
+leaf(op: String, text: String, pos: Int): Parsed -> {
+    item := Ast {
+        op: op
+        text: text
+        annotation: ""
+        generic: ""
+        width: 1
+    }
+    give Parsed {
+        pos: pos
+        tree: [item]
+    }
+}
+
+attach(parent: Parsed, child: Parsed): Parsed -> {
+    result := parent
+    result.pos = child.pos
+    result.tree = parent.tree + child.tree
+    result.tree[0].width = len(result.tree)
+    give result
+}
+
+requireAt(tokens: [String], pos: Int, text: String): Int -> {
+    when tokens[pos] != text { syntaxError() }
+    give pos + 1
+}
+
+reserved(text: String): Bool -> {
+    give text == "use" or text == "type" or text == "out" or text == "ask" or text == "give" or text == "when" or text == "otherwise" or text == "check" or text == "times" or text == "each" or text == "together" or text == "loop" or text == "wait" or text == "stop" or text == "break" or text == "next" or text == "else" or text == "true" or text == "false" or text == "and" or text == "or" or text == "not" or text == "_"
+}
+
+capital(text: String): Bool -> text != "" and string.contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ", string.at(text, 0))
+
+identifier(text: String): String -> {
+    when text == "" or not letter(string.at(text, 0)) or reserved(text) { syntaxError() }
+    give text
+}
+
+annotationAt(tokens: [String], pos: Int, depth: Int): Parsed -> {
+    when depth > 192 { syntaxError() }
+    i := pos
+    prefix := ""
+    when tokens[i] == "Option" and tokens[i + 1] == "[" {
+        prefix = "Option"
+        i = i + 1
+    }
+    when tokens[i] != "[" {
+        give leaf("annotation", identifier(tokens[i]), i + 1)
+    }
+    inner := annotationAt(tokens, i + 1, depth + 1)
+    give leaf("annotation", prefix + "[" + inner.tree[0].text + "]", requireAt(tokens, inner.pos, "]"))
+}
+
+precedence(symbol: String): Int -> {
+    when symbol == "|>" { give 1 }
+    when symbol == "or" { give 2 }
+    when symbol == "and" { give 3 }
+    when symbol == "==" or symbol == "!=" { give 4 }
+    when symbol == "<" or symbol == ">" or symbol == "<=" or symbol == ">=" { give 5 }
+    when symbol == ".." { give 6 }
+    when symbol == "+" or symbol == "-" { give 7 }
+    when symbol == "*" or symbol == "/" or symbol == "%" { give 8 }
+    give 0
+}
+
+argumentsAt(tokens: [String], base: Parsed, close: String, depth: Int): Parsed -> {
+    node := base
+    i := node.pos + 1
+    when tokens[i] != close {
+        loop {
+            node = attach(node, expression(tokens, i, 1, false, depth + 1))
+            i = node.pos
+            when tokens[i] != "," { break }
+            i = i + 1
+        }
+    }
+    node.pos = requireAt(tokens, i, close)
+    give node
+}
+
+atom(tokens: [String], pos: Int, header: Bool, depth: Int): Parsed -> {
+    word := tokens[pos]
+    when word == "" { syntaxError() }
+    i := pos + 1
+    when word == "(" {
+        group := expression(tokens, i, 1, false, depth + 1)
+        group.pos = requireAt(tokens, group.pos, ")")
+        give group
+    }
+    when word == "-" or word == "not" {
+        give attach(leaf("unary", word, i), expression(tokens, i, 9, header, depth + 1))
+    }
+    when word == "ask" {
+        when tokens[i] == "" or string.at(tokens[i], 0) != "\"" { syntaxError() }
+        give attach(leaf("ask", word, i), leaf("lit", tokens[i], i + 1))
+    }
+    when word == "[" { give argumentsAt(tokens, leaf("list", word, pos), "]", depth) }
+    first := string.at(word, 0)
+    when digitChar(first) or first == "\"" or word == "true" or word == "false" {
+        give leaf("lit", word, i)
+    }
+    node := leaf("id", identifier(word), i)
+    when not header and capital(word) and tokens[i] == "{{" {
+        node.tree[0].op = "new"
+        i = i + 1
+        loop {
+            when tokens[i] == "}}" { break }
+            fieldName := identifier(tokens[i])
+            value := expression(tokens, requireAt(tokens, i + 1, ":"), 1, false, depth + 1)
+            node = attach(node, attach(leaf("field", fieldName, i), value))
+            i = node.pos
+            when tokens[i] != "}}" { i = requireAt(tokens, i, "\n") }
+        }
+        node.pos = i + 1
+    }
+    give node
+}
+
+expression(tokens: [String], pos: Int, minimum: Int, header: Bool, depth: Int): Parsed -> {
+    when depth > 192 { syntaxError() }
+    node := atom(tokens, pos, header, depth)
+    last := 0
+    count := 0
+    loop {
+        when count > 192 { syntaxError() }
+        count = count + 1
+        i := node.pos
+        symbol := tokens[i]
+        when symbol == "." {
+            node = attach(leaf("field", identifier(tokens[i + 1]), i), node)
+            node.pos = i + 2
+            next
+        }
+        when symbol == "[" {
+            index := expression(tokens, i + 1, 1, false, depth + 1)
+            node = attach(attach(leaf("index", node.tree[0].text, i), node), index)
+            node.pos = requireAt(tokens, node.pos, "]")
+            next
+        }
+        when symbol == "(" {
+            node = argumentsAt(tokens, attach(leaf("call", node.tree[0].text, i), node), ")", depth)
+            next
+        }
+        p := precedence(symbol)
+        when p < minimum { break }
+        when p == last and p >= 4 and p <= 6 { syntaxError() }
+        last = p
+        when p == 1 {
+            when tokens[i + 1] == "out" {
+                node = attach(leaf("out", symbol, i), node)
+                node.pos = i + 2
+                break
+            }
+            target := leaf("id", identifier(tokens[i + 1]), i + 2)
+            loop {
+                when tokens[target.pos] != "." { break }
+                end := target.pos + 2
+                target = attach(leaf("field", identifier(tokens[end - 1]), end), target)
+                target.pos = end
+            }
+            node = attach(attach(leaf("call", target.tree[0].text, i), target), node)
+            node.pos = target.pos
+            when tokens[node.pos] == "(" { node = argumentsAt(tokens, node, ")", depth) }
+        } otherwise {
+            right := expression(tokens, i + 1, p + 1, header, depth + 1)
+            node = attach(attach(leaf("binary", symbol, i), node), right)
+        }
+    }
+    give node
+}
+
+functionAhead(tokens: [String], pos: Int): Bool -> {
+    word := tokens[pos]
+    when word == "" or reserved(word) or not letter(string.at(word, 0)) { give false }
+    i := pos + 1
+    when tokens[i] == "[" and tokens[i + 2] == "]" { i = i + 3 }
+    when tokens[i] != "(" { give false }
+    balance := 0
+    loop {
+        when tokens[i] == "" { give false }
+        when tokens[i] == "(" { balance = balance + 1 }
+        when tokens[i] == ")" {
+            balance = balance - 1
+            when balance == 0 { give tokens[i + 1] == "->" or tokens[i + 1] == ":" }
+        }
+        i = i + 1
+    }
+    give false
+}
+
+annotate(tokens: [String], base: Parsed, pos: Int, depth: Int): Parsed -> {
+    value := annotationAt(tokens, pos, depth + 1)
+    node := base
+    node.tree[0].annotation = value.tree[0].text
+    node.pos = value.pos
+    give node
+}
+
+parseType(tokens: [String], pos: Int, depth: Int): Parsed -> {
+    word := identifier(tokens[pos + 1])
+    when not capital(word) { syntaxError() }
+    i := requireAt(tokens, pos + 2, "{{")
+    node := leaf("type", word, i)
+    variant := tokens[pos] == "enum"
+    when variant {
+        node.tree[0].annotation = "enum"
+        when tokens[i] == "}}" { syntaxError() }
+    }
+    loop {
+        when tokens[i] == "}}" { break }
+        part := leaf("param", identifier(tokens[i]), i + 1)
+        when variant {
+            part.tree[0].op = "variant"
+        } otherwise {
+            part = annotate(tokens, part, i + 1, depth)
+        }
+        node = attach(node, part)
+        i = node.pos
+        when variant and tokens[i] == "," {
+            i = i + 1
+        } otherwise {
+            when tokens[i] != "}}" { i = requireAt(tokens, i, "\n") }
+        }
+    }
+    node.pos = i + 1
+    give node
+}
+
+parseFunction(tokens: [String], pos: Int, depth: Int): Parsed -> {
+    node := leaf("fn", identifier(tokens[pos]), pos + 1)
+    i := pos + 1
+    when tokens[i] == "[" {
+        param := identifier(tokens[i + 1])
+        when not capital(param) { syntaxError() }
+        node.tree[0].generic = param
+        i = requireAt(tokens, i + 2, "]")
+    }
+    i = requireAt(tokens, i, "(")
+    when tokens[i] != ")" {
+        loop {
+            part := leaf("param", identifier(tokens[i]), i + 1)
+            when tokens[i + 1] == ":" { part = annotate(tokens, part, i + 2, depth) }
+            node = attach(node, part)
+            i = part.pos
+            when tokens[i] != "," { break }
+            i = i + 1
+        }
+    }
+    i = requireAt(tokens, i, ")")
+    when tokens[i] == ":" {
+        node = annotate(tokens, node, i + 1, depth)
+        i = node.pos
+    }
+    i = requireAt(tokens, i, "->")
+    when tokens[i] == "{{" { give attach(node, parseBlock(tokens, i, false, depth + 1)) }
+    give attach(node, expression(tokens, i, 1, false, depth + 1))
+}
+
+armBody(tokens: [String], pos: Int, depth: Int): Parsed -> {
+    when tokens[pos] == "{{" { give parseBlock(tokens, pos, false, depth + 1) }
+    give statement(tokens, pos, false, depth + 1)
+}
+
+parseCheck(tokens: [String], pos: Int, depth: Int): Parsed -> {
+    node := attach(leaf("check", "check", pos), expression(tokens, pos + 1, 1, true, depth + 1))
+    i := requireAt(tokens, node.pos, "{{")
+    loop {
+        when tokens[i] == "_" { break }
+        when tokens[i] == "}}" {
+            node.tree[0].annotation = "exhaustive"
+            give attach(node, leaf("block", "check", i + 1))
+        }
+        comparison := "=="
+        level := precedence(tokens[i])
+        when level == 4 or level == 5 {
+            comparison = tokens[i]
+            i = i + 1
+        }
+        arm := attach(leaf("arm", comparison, i), expression(tokens, i, 1, false, depth + 1))
+        i = requireAt(tokens, arm.pos, "=>")
+        arm = attach(arm, armBody(tokens, i, depth))
+        node = attach(node, arm)
+        i = node.pos
+        when tokens[i] != "}}" { i = requireAt(tokens, i, "\n") }
+    }
+    i = requireAt(tokens, i + 1, "=>")
+    node = attach(node, armBody(tokens, i, depth))
+    node.pos = requireAt(tokens, node.pos, "}}")
+    give node
+}
+
+statement(tokens: [String], pos: Int, root: Bool, depth: Int): Parsed -> {
+    when depth > 192 { syntaxError() }
+    word := tokens[pos]
+    i := pos + 1
+    following := tokens[i]
+    when root and word == "use" {
+        when following != "" and string.at(following, 0) == "\"" { give leaf("use", following, i + 1) }
+        give leaf("use", identifier(following), i + 1)
+    }
+    when root and (word == "type" or ((word == "struct" or word == "enum") and tokens[i + 1] == "{{")) {
+        give parseType(tokens, pos, depth)
+    }
+    when root and functionAhead(tokens, pos) { give parseFunction(tokens, pos, depth) }
+    node := leaf(word, word, i)
+    when word == "together" {
+        node = parseBlock(tokens, i, false, depth + 1)
+        node.tree[0].op = word
+        node.tree[0].text = word
+        n := 1
+        count := 0
+        invalid := false
+        loop {
+            when n >= len(node.tree) { break }
+            when node.tree[n].op != "call" { invalid = true }
+            n = n + node.tree[n].width
+            count = count + 1
+        }
+        when count == 0 or count > 16 {
+            out "E020"
+            stop 2
+        }
+        when invalid { syntaxError() }
+        give node
+    }
+    when word == "try" and following == "{{" {
+        node = attach(node, parseBlock(tokens, i, false, depth + 1))
+        i = requireAt(tokens, node.pos, "catch")
+        node = attach(node, leaf("error", identifier(tokens[i]), i + 1))
+        give attach(node, parseBlock(tokens, i + 1, false, depth + 1))
+    }
+    binding := following == ":" or following == ":=" or following == "::"
+    when word == "out" or word == "wait" or (word == "raise" and not binding and following != "(" and following != "=") {
+        give attach(node, expression(tokens, i, 1, false, depth + 1))
+    }
+    when word == "give" or word == "stop" {
+        when following == "" or following == "\n" or following == "}}" { give node }
+        give attach(node, expression(tokens, i, 1, false, depth + 1))
+    }
+    when word == "next" or word == "break" { give node }
+    when word == "loop" { give attach(node, parseBlock(tokens, i, false, depth + 1)) }
+    when word == "when" {
+        node = attach(node, expression(tokens, i, 1, true, depth + 1))
+        node = attach(node, parseBlock(tokens, node.pos, false, depth + 1))
+        when tokens[node.pos] == "otherwise" {
+            node = attach(node, parseBlock(tokens, node.pos + 1, false, depth + 1))
+        }
+        give node
+    }
+    when word == "check" { give parseCheck(tokens, pos, depth) }
+    when binding {
+        node = leaf("var", identifier(word), i)
+        when following == ":" {
+            node = annotate(tokens, node, i + 1, depth)
+            i = node.pos
+        }
+        when tokens[i] == "::" {
+            node.tree[0].op = "const"
+            i = i + 1
+        } otherwise {
+            i = requireAt(tokens, i, ":=")
+            when capital(word) { syntaxError() }
+        }
+    } otherwise {
+        lhs := expression(tokens, pos, 1, false, depth + 1)
+        i = lhs.pos
+        when tokens[i] == "each" {
+            node = attach(leaf("each", identifier(tokens[i + 1]), i), lhs)
+            give attach(node, parseBlock(tokens, i + 2, false, depth + 1))
+        }
+        when tokens[i] == "times" {
+            node = attach(leaf("times", word, i), lhs)
+            give attach(node, parseBlock(tokens, i + 1, false, depth + 1))
+        }
+        when tokens[i] != "=" {
+            when lhs.tree[0].op != "call" and lhs.tree[0].op != "out" { syntaxError() }
+            give lhs
+        }
+        node = attach(leaf("set", word, pos), lhs)
+        i = i + 1
+    }
+    node = attach(node, expression(tokens, i, 1, false, depth + 1))
+    when node.tree[0].op != "const" and tokens[node.pos] == "else" {
+        node = attach(node, parseBlock(tokens, node.pos + 1, false, depth + 1))
+    }
+    give node
+}
+
+parseBlock(tokens: [String], pos: Int, root: Bool, depth: Int): Parsed -> {
+    when depth > 192 { syntaxError() }
+    node := leaf("root", tokens[pos], pos)
+    end := ""
+    when not root {
+        node.tree[0].op = "block"
+        node.pos = requireAt(tokens, pos, "{{")
+        end = "}}"
+    }
+    loop {
+        when tokens[node.pos] == end { break }
+        node = attach(node, statement(tokens, node.pos, root, depth + 1))
+        when tokens[node.pos] != end { node.pos = requireAt(tokens, node.pos, "\n") }
+    }
+    when not root { node.pos = node.pos + 1 }
+    give node
+}
+
+parseSource(input: String): [Ast] -> parseBlock(tokenize(input), 0, true, 1).tree

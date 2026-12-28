@@ -31,6 +31,17 @@ def rejects(source, code):
 
 with TemporaryDirectory() as tmp:
     work = Path(tmp)
+    matches("""xs := [[1], [2]]
+ys := xs + xs
+ys[0][0] = 9
+out xs[0][0]
+out ys[0][0]
+out ys[2][0]
+empty: [[Int]] := []
+ys = empty + ys + []
+out len(ys)
+""", "1\n9\n1\n4\n")
+    rejects("x := [1] + [true]", "E200")
     matches((ROOT / "examples/order.ork").read_text(), "Buku\nSudah dibayar\n20000\n17500\n")
     matches("""enum A { Satu, Dua }
 s := A.Dua

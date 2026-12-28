@@ -228,6 +228,20 @@ OP(Neg){
 static V operation(V a,V b,D* d){
     int op=d->mode;
     if(op==Span){V v=scalar(a.bits,Range);v.end=b.bits;return v;}
+    if(a.kind==List&&op==Add){
+        U m=a.heap->size,n=b.heap->size;
+        if(m>~U(0)-n||m+n>(~U(0)-sizeof(Block))/sizeof(Entry))
+            error(d,"R302","List terlalu besar");
+        V v=scalar(0,List);
+        v.heap=block((m+n)*sizeof(Entry));
+        v.heap->size=m+n;
+        for(U i=0;i<m+n;i++){
+            auto& item=entries(v.heap)[i];
+            item=i<m?entries(a.heap)[i]:entries(b.heap)[i-m];
+            retain(item.value);
+        }
+        return v;
+    }
     if(a.kind==String){
         U m=a.heap->size,n=b.heap->size;
         auto x=data(a.heap),y=data(b.heap);

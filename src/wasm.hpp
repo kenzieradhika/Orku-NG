@@ -26,7 +26,7 @@ struct Bytes {
     void constant(int64_t n){byte(0x42);number(n);}
     void call(int id){op(0x10,id);}
 };
-enum Host { LiteralText, Concat, Render, Output, Multiply, Fault, Quit, Size, Up, Down, At, Has, Strip, New, Append, Lookup, Replace, LengthOf, Default, Checked, Ask, Parse, File, Succeeded, Count };
+enum Host { LiteralText, Concat, Render, Output, Multiply, Fault, Quit, Size, Up, Down, At, Has, Strip, New, Append, Lookup, Replace, LengthOf, Default, Checked, Ask, Parse, File, Succeeded, Combine, Count };
 struct Module {
     const Program& program;
     vector<Signature> signatures;
@@ -221,6 +221,9 @@ struct Module {
                     }
                     break;
                 }
+                if(types[a]>=composite&&m==Add){
+                    b.get(a);b.get(r);b.call(Combine);save(types[a]);break;
+                }
                 if(types[a]>=I8&&types[a]!=I64){
                     b.get(a);b.get(r);b.constant(m);b.constant(types[a]);b.call(Checked);
                     save(m>=Equal?int(Bool):types[a]);break;
@@ -282,7 +285,7 @@ struct Module {
         const pair<string,int> host[]={{"text",2},{"concat",2},{"format",2},{"out",2},{"mul",2},{"fault",1},{"stop",1},
             {"length",1},{"upper",1},{"lower",1},{"at",2},{"contains",2},{"trim",1},
             {"new",1},{"put",3},{"lookup",2},{"replace",3},{"lengthOf",1},{"fallback",2},{"checked",4},
-            {"ask",1},{"parse",1},{"file",1},{"ok",0}};
+            {"ask",1},{"parse",1},{"file",1},{"ok",0},{"combine",2}};
         auto signature=[&](int n){
             types.op(0x60,n);types.s.append(n,char(0x7e));types.op(1,0x7e);
         };

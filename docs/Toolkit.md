@@ -107,3 +107,17 @@ Jalankan `make vsix` lalu `code --install-extension build/orku-ng.vsix` atau pil
 3. Stage 1 menerjemahkan Seed kembali. g++ membangun stage 2. Tes membandingkan ketiga keluaran C++ byte demi byte dan menjalankan program pembanding.
 
 Subset Seed mendukung satu pernyataan per baris, variabel lokal, ekspresi dasar, string tanpa interpolasi, `when`, `loop`, `next`, `break`, `stop`, `out`, `file.read`, `len`, `string.at` dan `string.contains`. Gunakan hanya input tepercaya dalam subset ini. Seed tidak melakukan pemeriksaan tipe lengkap, tidak menerapkan seluruh semantik overflow Orku, dan menghasilkan kode untuk toolchain C++. Compiler utama beserta backend ELF masih C++.
+
+## Penggabungan list
+
+Operator `+` menggabungkan dua list dengan tipe elemen yang sama di interpreter, ELF dan WebAssembly. Hasilnya memiliki semantik nilai. Mengubah elemen hasil, termasuk elemen bertingkat, tidak mengubah sumber. Contoh ini mencetak 1 lalu 9.
+
+```orku
+asal := [[1], [2]]
+gabungan := asal + asal
+gabungan[0][0] = 9
+out asal[0][0]
+out gabungan[0][0]
+```
+
+`[1] + [true]` menghasilkan E200. Beri anotasi bila tipe list kosong di sebelah kiri tidak dapat disimpulkan.

@@ -73,6 +73,7 @@ export async function runOrku(bytes, write = line => console.log(line), io = {})
             copy[index] = value
             return BigInt(heap.push(copy) - 1)
         },
+        combine(a, b) { return BigInt(heap.push(heap[a].concat(heap[b])) - 1) },
         lengthOf(id) { return BigInt(heap[id].length) },
         fallback(id, other) { return heap[id][0] ?? other },
         checked(a, b, op, kind) {

@@ -129,6 +129,12 @@ Value binary(Token t,const Value& a,const Value& b,bool check){
         };
         return {"Bool",(ty=="String"||a.variant)?compare(a.str,b.str):fp?compare(a.real,b.real):compare(a.n,b.n)};
     }
+    if(op=="+"&&isList(ty)){
+        if(check) return Value(ty);
+        Value result=a;
+        result.items.insert(result.items.end(),b.items.begin(),b.items.end());
+        return result;
+    }
     if(op=="+"&&ty=="String") return {"String",0,check?"":a.str+b.str};
     require(num&&(!fp||op!="%"),t);
     if(check) return Value(ty);

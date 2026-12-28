@@ -79,4 +79,4 @@ Perintah tes ini memerlukan satu emulator x86-64 yang sudah menyala, adb, Python
 | [Windows x64](https://github.com/kenzieradhika/Orku-NG/actions/runs/52351366403/job/161919596502) | Uji CLI portabel lulus |
 | [Android x86-64](https://github.com/kenzieradhika/Orku-NG/actions/runs/52351366403/job/161919596185) | Emulator API 34, 44 Core dan 20 regresi lulus. Modul Wasm yang dibangun di emulator lulus pengujian di Node pada host |
 | [Android ARM64](https://github.com/kenzieradhika/Orku-NG/actions/runs/52351366403/job/161919596185) | Build NDK lulus, arsitektur AArch64 terkonfirmasi dengan llvm-readelf. Belum diuji eksekusi |
-| [Apple Silicon](https://github.com/kenzieradhika/Orku-NG/actions/runs/52351366403/job/161919596416) | Pengujian native arm64 masih mengantre saat catatan ini dibuat |
+| [Apple Silicon](https://github.com/kenzieradhika/Orku-NG/actions/runs/52352215740/job/161922503059) | Darwin arm64, 44 Core dan 20 regresi, REPL, I/O, Wasm dan desimal lulus pada commit b4dc853 |

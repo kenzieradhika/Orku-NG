@@ -12,8 +12,8 @@ Compiler utama masih menggunakan C++20. Backend ELF langsung tersedia di Linux x
 | alpha.8 | [API lokal, routing, middleware, JSON bertipe, template, SQLite, migrasi, CRUD record](Web.md), [HTTPS, autentikasi bearer dan WebSocket](Transport.md), [relasi SQLite dan adaptor PostgreSQL serta MySQL](Databases.md) | Uji server PostgreSQL dan MySQL nyata, dukungan native |
 | alpha.9.1 | Linux x86-64 dan [44 kasus Core WebAssembly di Node.js](WebAssembly.md) | Perluas runtime Wasm dan tes browser |
 | alpha.9.2 | [CLI portabel](Portable.md) lulus di Linux x86-64, Linux ARM64 dan Windows x64 | Backend native untuk aplikasi ARM64 dan Windows |
-| alpha.9.3 | [macOS Intel dan Android x86-64](Portable.md) lulus, build Android ARM64 berhasil | Verifikasi Apple Silicon dan eksekusi perangkat Android ARM64 |
-| beta.1 | [Lexer Core ditulis dalam Orku](SelfHosting.md), Seed lama mencapai hasil yang sama selama tiga generasi | Parser, pemeriksaan tipe, pembangkitan kode, bootstrap compiler Core dan tes kompatibilitas |
+| alpha.9.3 | [macOS Intel, Apple Silicon dan Android x86-64](Portable.md) lulus, build Android ARM64 berhasil | Eksekusi perangkat Android ARM64 |
+| beta.1 | [Lexer dan parser Core ditulis dalam Orku](SelfHosting.md), Seed lama mencapai hasil yang sama selama tiga generasi | Pemeriksaan tipe, pembangkitan kode, bootstrap compiler Core dan tes kompatibilitas |
 | beta lanjutan | Belum terverifikasi | Perluas bootstrap ke runtime dan pengelola paket |
 | 1.0 | Draf Core dan pengujian otomatis | Bekukan spesifikasi dan ABI, verifikasi kompatibilitas, audit stabilitas, ukur performa dan memori, uji instalasi bersih dan artefak distribusi |
 

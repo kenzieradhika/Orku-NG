@@ -32,6 +32,16 @@ with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     source = work / 'sample.ork'
     target = work / 'sample.wasm'
+    parity("""xs := [[1], [2]]
+ys := xs + xs
+ys[0][0] = 9
+out xs[0][0]
+out ys[0][0]
+out ys[2][0]
+empty: [[Int]] := []
+ys = empty + ys + []
+out len(ys)
+""")
     parity((root / 'examples/wasm.ork').read_text())
     parity('''out "Halo 🌍"
 nama := "Magelang"
