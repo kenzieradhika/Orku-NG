@@ -36,6 +36,7 @@ test: orku
 	./orku test
 	python3 tests/runtime.py
 	python3 tests/bootstrap.py
+	python3 tests/selfhost_lexer.py
 test-wasm: orku
 	python3 tests/wasm.py
 test-live-db: orku
