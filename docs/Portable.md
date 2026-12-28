@@ -33,4 +33,13 @@ CLI menyediakan check, run, repl, ir, build --target wasm, formatter, lint, doku
 
 Pada Linux x86-64, `make test-portable` memeriksa 44 program spesifikasi dan 20 regresi masing-masing dalam mode check dan run. Tes juga menjalankan REPL, pembuatan berkas tanpa menimpa, penolakan modul tertentu, pencetakan u64 maksimum, Float, Unicode, dan dua kali build serta eksekusi Wasm dengan Node.
 
-Untuk memverifikasi OS dan arsitektur lain, jalankan tests/portable.py langsung pada mesin target. Hasil Linux x86-64 tidak memverifikasi Linux ARM64 atau Windows. Catat sistem dan arsitektur yang dicetak oleh skrip beserta status tes.
+## Hasil runner alpha.9.2
+
+[GitHub Actions untuk commit 38c9ca9](https://github.com/kenzieradhika/Orku-NG/actions/runs/52350131792) membangun dan menjalankan CLI secara terpisah di kedua host. Job memeriksa arsitektur runner sebelum kompilasi.
+
+| Host terdeteksi | check dan run | Pengujian tambahan |
+|---|---|---|
+| [Linux aarch64](https://github.com/kenzieradhika/Orku-NG/actions/runs/52350131792/job/161915366829) | 44 Core dan 20 regresi lulus | REPL, I/O biner, penolakan modul, nilai 64-bit dan Wasm lulus |
+| [Windows AMD64](https://github.com/kenzieradhika/Orku-NG/actions/runs/52350131792/job/161915367491) | 44 Core dan 20 regresi lulus | REPL, I/O biner, penolakan modul, nilai 64-bit dan Wasm lulus |
+
+Hasil berlaku untuk profil portabel dan commit tersebut. Menjalankan aplikasi hasil kompilasi native langsung untuk ARM64 atau PE masih di luar cakupan profil ini.
