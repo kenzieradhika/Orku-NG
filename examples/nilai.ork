@@ -1,0 +1,16 @@
+type Siswa {
+    nama String
+    nilai Int
+}
+
+kelas := [Siswa {
+    nama: "Raka"
+    nilai: 85
+}, Siswa {
+    nama: "Ayu"
+    nilai: 92
+}]
+
+kelas each siswa {
+    out "{siswa.nama} mendapat {siswa.nilai}"
+}

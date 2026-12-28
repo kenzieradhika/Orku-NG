@@ -1,0 +1,24 @@
+#include "engine.hpp"
+
+int main(int argc,char** argv){
+    if(argc==2&&string(argv[1])=="--version"){
+        cout<<"orku 0.1.0-alpha.1\n";return 0;
+    }
+    if(argc!=3||(string(argv[1])!="run"&&string(argv[1])!="check")){
+        cerr<<"Usage: orku (run|check) main.ork\n";return 2;
+    }
+    try{
+        ifstream input(argv[2],ios::binary);
+        if(!input){cerr<<"Gagal membuka "<<argv[2]<<'\n';return 2;}
+        string source((istreambuf_iterator<char>(input)),{});
+        auto root=Parser{lex(source)}.block(true);
+        Engine engine;
+        engine.check(root);
+        return string(argv[1])=="check"?0:engine.run(root);
+    }catch(Error& e){
+        cerr<<e.code<<"  "<<argv[2]<<':'<<e.at.line<<':'<<e.at.col<<"  "<<e.message<<'\n';
+        return e.code[0]=='E'?2:1;
+    }catch(exception& e){
+        cerr<<"Kesalahan internal: "<<e.what()<<'\n';return 1;
+    }
+}

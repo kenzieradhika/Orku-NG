@@ -1,0 +1,18 @@
+subtotal(harga: Int, jumlah: Int): Int -> harga * jumlah
+
+jumlah := ask "Jumlah buku? " |> int else {
+    out "Masukkan angka bulat."
+    stop 1
+}
+when jumlah <= 0 {
+    out "Jumlah minimal satu."
+    stop 1
+}
+
+total := subtotal(5000, jumlah)
+check total {
+    >= 20000 => out "Gratis ongkir"
+    >= 10000 => out "Ongkir hemat"
+    _        => out "Tarif biasa"
+}
+out "Total Rp{total}"

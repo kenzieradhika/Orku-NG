@@ -1,0 +1,403 @@
+{
+  "version": "0.1.0-draft.1",
+  "cases": [
+    {
+      "id": "shipping",
+      "source": "harga :: 5000\njumlah := 3\ntotal := harga * jumlah\n\ncheck total {\n    >= 20000 => out \"Gratis ongkir\"\n    >= 10000 => out \"Ongkir hemat\"\n    _        => out \"Tarif biasa\"\n}\n\nout \"Total Rp{total}\"\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "Ongkir hemat\nTotal Rp15000\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "float",
+      "source": "PI :: 3.14159\nradius: f64 := 2.0\nluas := PI * radius * radius\nradius = 3.0\nout luas\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "12.56636\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "copy",
+      "source": "type User {\n    name String\n    age Int\n    active Bool\n}\n\na := User {\n    name: \"Kenzie\"\n    age: 18\n    active: true\n}\nb := a\nb.age = 19\nout \"{a.age} / {b.age}\"\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "18 / 19\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "precedence-pipe",
+      "source": "double(x: Int) -> x * 2\n\n3 + 4 |> double |> out\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "14\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "functions",
+      "source": "add(a, b) -> a + b\n\nbiaya(harga: Int, jumlah: Int): Int -> {\n    when jumlah <= 0 {\n        give 0\n    }\n    give harga * jumlah\n}\n\nout add(2, 3)\nout biaya(5000, 3)\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "5\n15000\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "recursion",
+      "source": "faktor(n: Int): Int -> {\n    when n <= 1 {\n        give 1\n    }\n    give n * faktor(n - 1)\n}\n\nout faktor(5)\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "120\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "branch",
+      "source": "saldo := 15000\nharga := 12000\n\nwhen saldo >= harga {\n    saldo = saldo - harga\n    out \"Sisa {saldo}\"\n} otherwise {\n    out \"Saldo tidak cukup\"\n}\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "Sisa 3000\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "check",
+      "source": "umur := 18\ncheck umur {\n    >= 60 => out \"Lansia\"\n    >= 18 => out \"Dewasa\"\n    >= 13 => out \"Remaja\"\n    _     => out \"Anak-anak\"\n}\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "Dewasa\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "loop",
+      "source": "3 times {\n    out \"Mulai\"\n}\n\ntotal := 0\n1..10 each n {\n    total = total + n\n}\nout total\n\nloop {\n    total = total - 1\n    when total == 50 {\n        break\n    }\n}\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "Mulai\nMulai\nMulai\n55\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "ask",
+      "source": "nama := ask \"Nama? \"\numur := ask \"Umur? \" |> int else {\n    out \"Gunakan angka bulat\"\n    stop 1\n}\n\nout \"Halo {nama}, umur kamu {umur}\"\n",
+      "stdin": "Kenzie\n18\n",
+      "files": {},
+      "stdout": "Nama? Umur? Halo Kenzie, umur kamu 18\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "ask-invalid",
+      "source": "nama := ask \"Nama? \"\numur := ask \"Umur? \" |> int else {\n    out \"Gunakan angka bulat\"\n    stop 1\n}\n\nout \"Halo {nama}, umur kamu {umur}\"\n",
+      "stdin": "A\nx\n",
+      "files": {},
+      "stdout": "Nama? Umur? Gunakan angka bulat\n",
+      "status": 1,
+      "diagnostic": null
+    },
+    {
+      "id": "file",
+      "source": "use file\n\ndata := file.read(\"config.json\") else {\n    out \"Konfigurasi tidak tersedia\"\n    stop 1\n}\nout len(data)\n",
+      "stdin": "",
+      "files": {
+        "config.json": "{}"
+      },
+      "stdout": "2\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "missing-file",
+      "source": "use file\n\ndata := file.read(\"config.json\") else {\n    out \"Konfigurasi tidak tersedia\"\n    stop 1\n}\nout len(data)\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "Konfigurasi tidak tersedia\n",
+      "status": 1,
+      "diagnostic": null
+    },
+    {
+      "id": "math",
+      "source": "out 2 + 3 * 4\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "14\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "unicode",
+      "source": "out len(\"🇮🇩\")\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "2\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "escape",
+      "source": "out \"{{x}}\"\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "{x}\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "short",
+      "source": "out false and (1 / 0 == 0)\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "false\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "negative",
+      "source": "out -7 / 3\nout -7 % 3\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "-2\n-1\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "down",
+      "source": "3..1 each i { out i }\nout 0\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "0\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "list",
+      "source": "a := [2,3]\nb := a\nb[0] = 7\nout a[0]\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "2\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "next",
+      "source": "1..3 each n {\nwhen n == 2 { next }\nout n\n}\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "1\n3\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "duration",
+      "source": "out 2s == 2000ms\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "true\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "module",
+      "source": "use math\nout math.max(2, 7)\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "7\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "lines",
+      "source": "out (1 +\n 2) // selesai\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "3\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "upper",
+      "source": "9223372036854775807..9223372036854775807 each i { out i }\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "9223372036854775807\n",
+      "status": 0,
+      "diagnostic": null
+    },
+    {
+      "id": "E001",
+      "source": "out 5kg\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 2,
+      "diagnostic": "E001"
+    },
+    {
+      "id": "E010",
+      "source": "check 1 { 1 => out 1 }\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 2,
+      "diagnostic": "E010"
+    },
+    {
+      "id": "E020",
+      "source": "together {}\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 2,
+      "diagnostic": "E020"
+    },
+    {
+      "id": "E101",
+      "source": "out 1\nwhen false { out missing }\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 2,
+      "diagnostic": "E101"
+    },
+    {
+      "id": "E102",
+      "source": "x := 1\nx := 2\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 2,
+      "diagnostic": "E102"
+    },
+    {
+      "id": "E103",
+      "source": "x :: 1\nx = 2\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 2,
+      "diagnostic": "E103"
+    },
+    {
+      "id": "E104",
+      "source": "break\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 2,
+      "diagnostic": "E104"
+    },
+    {
+      "id": "E200",
+      "source": "when 1 { out 1 }\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 2,
+      "diagnostic": "E200"
+    },
+    {
+      "id": "E201",
+      "source": "x: u8 := 256\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 2,
+      "diagnostic": "E201"
+    },
+    {
+      "id": "E202",
+      "source": "a := []\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 2,
+      "diagnostic": "E202"
+    },
+    {
+      "id": "E203",
+      "source": "f(x: Int): Int -> { when x > 0 { give x } }\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 2,
+      "diagnostic": "E203"
+    },
+    {
+      "id": "E204",
+      "source": "x :: 1 / 0\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 2,
+      "diagnostic": "E204"
+    },
+    {
+      "id": "R301",
+      "source": "out 7 / 0\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 1,
+      "diagnostic": "R301"
+    },
+    {
+      "id": "R302",
+      "source": "x: u8 := 255\nout x + 1\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 1,
+      "diagnostic": "R302"
+    },
+    {
+      "id": "R303",
+      "source": "out [1][1]\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 1,
+      "diagnostic": "R303"
+    },
+    {
+      "id": "R304",
+      "source": "-1 times { out 1 }\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 1,
+      "diagnostic": "R304"
+    },
+    {
+      "id": "R305",
+      "source": "x := ask \"\"\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 1,
+      "diagnostic": "R305"
+    },
+    {
+      "id": "R306",
+      "source": "x := int(\"a\")\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 1,
+      "diagnostic": "R306"
+    },
+    {
+      "id": "R307",
+      "source": "stop 126\n",
+      "stdin": "",
+      "files": {},
+      "stdout": "",
+      "status": 1,
+      "diagnostic": "R307"
+    }
+  ]
+}
