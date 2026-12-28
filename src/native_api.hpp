@@ -4,7 +4,7 @@
 #define ORKU_OPS(X) \
  X(Enter) X(Leave) X(Literal) X(Text) X(Copy) X(Binary) X(Neg) X(Format) \
  X(Collection) X(Put) X(Get) X(Address) X(Store) X(Read) X(Print) X(Stop) \
- X(Wait) X(Builtin) X(Unhandled) X(Iter) X(Advance)
+ X(Wait) X(Builtin) X(Unhandled) X(Iter) X(Advance) X(InitArgs)
 #define ENUM(name) name,
 enum Op { ORKU_OPS(ENUM) Label, JumpTo, IfZero, IfOk, Call, Ret };
 #undef ENUM
@@ -25,7 +25,15 @@ enum Library { Length, ParseInt, ReadFile, Abs, Min, Max, ToString, FileExists,
                FileSize, FileRename, TextSlice, TextLines, FileMkdir, FileRemoveDir,
                FileListDir, JsonParse, JsonStringify, JsonKind, JsonGet, JsonAt, JsonLen,
                JsonHas, JsonAsString, JsonAsInt, JsonAsFloat, JsonAsBool,
-               FileCopy, FileLines, TextPadStart, TextPadEnd, TextWords };
+               FileCopy, FileLines, TextPadStart, TextPadEnd, TextWords,
+               MathFloor, MathCeil, MathRound, MathTrunc, MathSqrt, MathClamp, MathPow,
+               TimeNowSeconds, TimeSleep, TimeIso, TimeParseIso,
+               TextTrimStart, TextTrimEnd, TextReplaceFirst, TextReplaceAll, TextNormalize,
+               TextCompare, TextEqualsIgnoreCase, TextSplitLines,
+               ListMin, ListMax, ListInsert, ListRemoveAt, ListChunk, ListSortFloat,
+               ListSortIntDesc, ListSortStringDesc, ListSortFloatDesc, ListBinarySearch,
+               OsArgs, OsSetEnv, OsUnsetEnv, OsChdir,
+               RandomSeed, RandomBool, RandomInt, RandomFloat, FileWalk, FileGlob };
 struct Args {
     int dst, a, b, mode;
     unsigned long imm;

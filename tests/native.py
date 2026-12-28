@@ -27,7 +27,8 @@ def compare(case):
             for directory in (tmp, target):
                 Path(directory, name).write_text(content, encoding="utf-8")
         data = case.get("stdin", "").encode()
-        ref = invoke(tmp, ORKU, "run", src.name, data=data)
+        args = tuple(case.get("args", ()))
+        ref = invoke(tmp, ORKU, "run", src.name, *args, data=data)
         build = invoke(tmp, ORKU, "build", src.name, env={"PATH": ""})
         exe = Path(tmp, "main")
         if (case.get("diagnostic") or "").startswith("E"):
@@ -38,7 +39,7 @@ def compare(case):
         binary = exe.rename(Path(target, "standalone"))
         headers = subprocess.check_output(["readelf", "-lW", binary])
         assert b"INTERP" not in headers and b"DYNAMIC" not in headers
-        actual = invoke(target, binary, data=data, env={"PATH": ""})
+        actual = invoke(target, binary, *args, data=data, env={"PATH": ""})
         assert actual == ref, (case["id"], actual, ref)
         if "expected" in case:
             assert actual == (0, case["expected"].encode(), b''), (case["id"], actual)

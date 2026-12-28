@@ -175,7 +175,24 @@ struct Lower {
                 {"json.asFloat",JsonAsFloat},{"json.asBool",JsonAsBool},
                 {"file.copy",FileCopy},{"file.lines",FileLines},
                 {"text.padStart",TextPadStart},{"text.padEnd",TextPadEnd},
-                {"text.words",TextWords}};
+                {"text.words",TextWords},
+                {"math.floor",MathFloor},{"math.ceil",MathCeil},{"math.round",MathRound},
+                {"math.trunc",MathTrunc},{"math.sqrt",MathSqrt},{"math.clamp",MathClamp},
+                {"math.pow",MathPow},{"time.nowSeconds",TimeNowSeconds},
+                {"time.sleep",TimeSleep},{"time.iso",TimeIso},{"time.parseIso",TimeParseIso},
+                {"text.trimStart",TextTrimStart},{"text.trimEnd",TextTrimEnd},
+                {"text.replaceFirst",TextReplaceFirst},{"text.replaceAll",TextReplaceAll},
+                {"text.normalize",TextNormalize},{"text.compare",TextCompare},
+                {"text.equalsIgnoreCase",TextEqualsIgnoreCase},{"text.splitLines",TextSplitLines},
+                {"list.min",ListMin},{"list.max",ListMax},{"list.insert",ListInsert},
+                {"list.removeAt",ListRemoveAt},{"list.chunk",ListChunk},
+                {"list.sortFloat",ListSortFloat},{"list.sortIntDesc",ListSortIntDesc},
+                {"list.sortStringDesc",ListSortStringDesc},{"list.sortFloatDesc",ListSortFloatDesc},
+                {"list.binarySearch",ListBinarySearch},{"os.args",OsArgs},
+                {"os.setEnv",OsSetEnv},{"os.unsetEnv",OsUnsetEnv},{"os.chdir",OsChdir},
+                {"random.seed",RandomSeed},{"random.bool",RandomBool},
+                {"random.int",RandomInt},{"random.float",RandomFloat},
+                {"file.walk",FileWalk},{"file.glob",FileGlob}};
             int id=emit(Builtin,t,slot(),args.empty()?-1:args[0],
                         args.size()>1?args[1]:-1,lib.at(name));
             if(args.size()>2) fn.code.back().x.c=args[2];

@@ -3,9 +3,9 @@ from run import test, ROOT
 cases = []
 
 
-def add(name, src, out='', status=0, diag=None, stdin=''):
+def add(name, src, out='', status=0, diag=None, stdin='', args=None):
     cases.append(dict(id=name, source=src, stdout=out, status=status,
-                      diagnostic=diag, stdin=stdin))
+                      diagnostic=diag, stdin=stdin, args=args or []))
 
 
 add('example-kasir', (ROOT/'examples/kasir.ork').read_text(),
@@ -396,6 +396,172 @@ add('file-copy-missing', '''use file
 ok := file.copy("no-such-src", "dst.txt")''', '', 1, 'R306')
 add('file-lines-missing', '''use file
 ls := file.lines("no-such-file")''', '', 1, 'R306')
+
+add('math-float', '''use math
+out math.floor(2.7)
+out math.ceil(2.1)
+out math.round(2.5)
+out math.round(-2.5)
+out math.trunc(-2.9)
+out math.abs(-2.5)
+out math.min(1.5, 2.5)
+out math.max(1.5, 2.5)
+out math.clamp(15, 0, 10)
+out math.clamp(-0.5, 0.0, 1.0)
+r := math.sqrt(9.0) else { stop 1 }
+out r
+p := math.pow(2.0, 10.0) else { stop 2 }
+out p
+q := math.pow(2.0, 0.5) else { stop 3 }
+out math.round(q * 1000000.0) / 1000000.0
+bad := math.sqrt(-1.0) else {
+    out "sqrt bad"
+    stop 0
+}
+out "unreachable"''', '2.0\n3.0\n3.0\n-3.0\n-2.0\n2.5\n1.5\n2.5\n10\n0.0\n3.0\n1024.0\n1.414214\nsqrt bad\n')
+add('math-pow-fail', '''use math
+x := math.pow(-2.0, 0.5)''', '', 1, 'R306')
+add('math-pow-domain', '''use math
+x := math.pow(0.0, -1.0)''', '', 1, 'R306')
+add('time-iso', '''use time
+out time.iso(0)
+out time.iso(1001)
+out time.iso(-1)
+ms := time.parseIso("1970-01-01T00:00:01.001Z") else { stop 1 }
+out ms
+out time.iso(ms)
+ms2 := time.parseIso("2024-02-29T23:59:59.000Z") else { stop 2 }
+out ms2
+out time.iso(ms2)
+ms3 := time.parseIso("2024-02-29T23:59:59Z") else { stop 3 }
+out ms3
+bad := time.parseIso("2023-02-29T00:00:00Z") else {
+    out "parse bad"
+    stop 0
+}
+out "unreachable"''', '1970-01-01T00:00:00.000Z\n1970-01-01T00:00:01.001Z\n1969-12-31T23:59:59.999Z\n1001\n1970-01-01T00:00:01.001Z\n1709251199000\n2024-02-29T23:59:59.000Z\n1709251199000\nparse bad\n')
+add('time-sleep', '''use time
+time.sleep(2)
+out time.nowSeconds() > 0''', 'true\n')
+add('time-parse-fail', '''use time
+x := time.parseIso("not-a-date")''', '', 1, 'R306')
+add('text-advanced', r'''use text
+out text.trimStart("  a  ")
+out text.trimEnd("  a  ")
+out text.replaceFirst("a-b-a", "a", "X")
+out text.replaceAll("a-b-a", "a", "X")
+out text.normalize("  a \t b\n c  ")
+out text.compare("a", "b")
+out text.compare("b", "a")
+out text.compare("a", "a")
+out text.equalsIgnoreCase("AbC", "aBc")
+out text.equalsIgnoreCase("AbC", "ab")
+ls := text.splitLines("x\r\ny\n")
+out len(ls)
+out ls[0]
+out ls[1]
+a := text.slice("abcde", -3, -1) else { stop 1 }
+out a''', 'a  \n  a\nX-b-a\nX-b-X\na b c\n-1\n1\n0\ntrue\nfalse\n2\nx\ny\ncd\n')
+add('list-advanced', '''use list
+a := list.min([3, 1, 2]) else { stop 1 }
+out a
+b := list.max([3, 1, 2]) else { stop 2 }
+out b
+c := list.min([3.5, 1.5, 2.5]) else { stop 3 }
+out c
+d := list.max([3.5, 1.5, 2.5]) else { stop 4 }
+out d
+ins := list.insert([1, 3], 1, 2) else { stop 5 }
+out ins[1]
+rem := list.removeAt([1, 2, 3], 1) else { stop 6 }
+out rem[1]
+ch := list.chunk([1, 2, 3, 4, 5], 2) else { stop 7 }
+out len(ch)
+out len(ch[2])
+out ch[2][0]
+out list.sortFloat([2.5, 1.5, 3.5])[0]
+out list.sortIntDesc([3, 1, 2])[0]
+out list.sortStringDesc(["b", "a", "c"])[0]
+out list.sortFloatDesc([2.5, 1.5, 3.5])[0]
+out list.binarySearch([1, 3, 5, 7], 5)
+out list.binarySearch([1, 3, 5, 7], 4)
+xs: [Int] := []
+bad := list.min(xs) else {
+    out "empty min"
+    stop 0
+}
+out "unreachable"''', '1\n3\n1.5\n3.5\n2\n3\n3\n1\n5\n1.5\n3\nc\n3.5\n2\n-1\nempty min\n')
+add('list-chunk-fail', '''use list
+x := list.chunk([1, 2], 0)''', '', 1, 'R306')
+add('list-insert-fail', '''use list
+x := list.insert([1, 2], 3, 9)''', '', 1, 'R306')
+add('list-remove-fail', '''use list
+x := list.removeAt([1, 2], 2)''', '', 1, 'R306')
+add('os-args', '''use os
+xs := os.args()
+out len(xs)
+out xs[0]
+out xs[1]''', '2\nalpha\nbeta\n', args=['alpha', 'beta'])
+add('os-env', '''use os
+ok := os.setEnv("ORKU_TEST_ENV", "hello") else { stop 1 }
+out ok
+v := os.env("ORKU_TEST_ENV") else { stop 2 }
+out v
+ok = os.unsetEnv("ORKU_TEST_ENV") else { stop 3 }
+missing := os.env("ORKU_TEST_ENV") else {
+    out "env unset"
+    stop 0
+}
+out "unreachable"''', 'true\nhello\nenv unset\n')
+add('os-env-bad', '''use os
+ok := os.setEnv("BAD=NAME", "x")''', '', 1, 'R306')
+add('random-seeded', '''use random
+out random.seed(42)
+a := random.int(1, 10) else { stop 1 }
+out a
+b := random.int(1, 10) else { stop 2 }
+out b
+c := random.int(-5, 5) else { stop 3 }
+out c
+out random.bool()
+out random.float()
+out random.float()''', 'true\n4\n2\n-3\nfalse\n0.03803016854024621\n0.8682280765465323\n')
+add('random-int-fail', '''use random
+out random.seed(1)
+x := random.int(5, 1)''', 'true\n', 1, 'R306')
+add('file-walk-glob', '''use file
+ok := file.mkdir("tree") else { stop 1 }
+ok = file.mkdir("tree/sub") else { stop 2 }
+ok = file.write("tree/a.txt", "x") else { stop 3 }
+ok = file.write("tree/sub/b.txt", "y") else { stop 4 }
+ok = file.write("tree/c.md", "z") else { stop 5 }
+w := file.walk("tree") else { stop 6 }
+out len(w)
+out w[0]
+out w[1]
+out w[2]
+out w[3]
+g := file.glob("tree/*.txt") else { stop 7 }
+out len(g)
+out g[0]
+g2 := file.glob("tree/sub/*.txt") else { stop 8 }
+out len(g2)
+out g2[0]
+g3 := file.glob("tree/*") else { stop 9 }
+out len(g3)
+out g3[0]''', '4\ntree/a.txt\ntree/c.md\ntree/sub\ntree/sub/b.txt\n1\ntree/a.txt\n1\ntree/sub/b.txt\n3\ntree/a.txt\n')
+add('file-walk-fail', '''use file
+w := file.walk("no-such-dir")''', '', 1, 'R306')
+add('file-glob-fail', '''use file
+w := file.glob("no-such-dir/*.txt")''', '', 1, 'R306')
+add('os-chdir', '''use os
+use file
+ok := file.mkdir("d") else { stop 1 }
+ok = os.chdir("d") else { stop 2 }
+ok = file.write("x.txt", "ok") else { stop 3 }
+out file.exists("x.txt")''', 'true\n')
+add('os-chdir-fail', '''use os
+ok := os.chdir("no-such-dir")''', '', 1, 'R306')
 
 if __name__ == "__main__":
     results = [test(c, m) for c in cases for m in ('check', 'run')]

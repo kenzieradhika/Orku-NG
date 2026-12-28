@@ -64,6 +64,8 @@ struct X64 {
         image.resize(runtime);
         image.insert(image.end(),_binary_build_runtime_bin_start,_binary_build_runtime_bin_end);
         size_t entry=image.size();
+        bytes({0x48,0x89,0xe7,0xe8}); // mov rdi,rsp ; save process argc/argv
+        append(0);patch(image.size()-4,runtime+5*InitArgs);
         bytes({0x45,0x31,0xe4}); // xor r12d,r12d
         Ins start{Enter,{-1,0,0,0,(unsigned long)p.at(0).slots,nullptr,1,1,-1},0,{}};
         primitive(Enter,start);
@@ -92,10 +94,12 @@ struct X64 {
         e.e_ident[EI_CLASS]=ELFCLASS64;e.e_ident[EI_DATA]=ELFDATA2LSB;
         e.e_ident[EI_VERSION]=EV_CURRENT;e.e_type=ET_EXEC;e.e_machine=EM_X86_64;
         e.e_version=EV_CURRENT;e.e_entry=base+entry;e.e_phoff=sizeof e;
-        e.e_ehsize=sizeof e;e.e_phentsize=sizeof(Elf64_Phdr);e.e_phnum=3;
+        if(base+image.size()>0x800000) throw runtime_error("image terlalu besar");
+        e.e_ehsize=sizeof e;e.e_phentsize=sizeof(Elf64_Phdr);e.e_phnum=4;
         Elf64_Phdr headers[]={
             {PT_LOAD,PF_R|PF_X,0,base,base,ro,ro,4096},
             {PT_LOAD,PF_R,ro,base+ro,base+ro,image.size()-ro,image.size()-ro,4096},
+            {PT_LOAD,PF_R|PF_W,0,0x800000,0x800000,0,4096,4096},
             {PT_GNU_STACK,PF_R|PF_W,0,0,0,0,0,16}
         };
         memcpy(image.data(),&e,sizeof e);

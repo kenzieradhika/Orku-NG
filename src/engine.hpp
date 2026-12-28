@@ -1,5 +1,6 @@
 #pragma once
 #include "value.hpp"
+#include "realmath.hpp"
 #include <filesystem>
 #include <cstdio>
 #include <cstdlib>
@@ -20,6 +21,8 @@ struct Engine {
     bool checking=true,constant=false,inFunction=false;
     int loops=0,depth=0;
     string result;
+    vector<string> programArgs;
+    unsigned long long rng=0x9E3779B97F4A7C15ULL;
 
     void validType(string ty,Token t,bool unit=false){
         if(ty.empty()) return;
@@ -88,7 +91,15 @@ struct Engine {
             "file.mkdir","file.removeDir","file.listDir","file.copy","file.lines",
             "text.padStart","text.padEnd","text.words","json.parse","json.stringify",
             "json.kind","json.get","json.at","json.len","json.has","json.asString",
-            "json.asInt","json.asFloat","json.asBool"};
+            "json.asInt","json.asFloat","json.asBool","math.floor","math.ceil",
+            "math.round","math.trunc","math.sqrt","math.clamp","math.pow",
+            "time.nowSeconds","time.sleep","time.iso","time.parseIso",
+            "text.trimStart","text.trimEnd","text.replaceFirst","text.replaceAll",
+            "text.normalize","text.compare","text.equalsIgnoreCase","text.splitLines",
+            "list.min","list.max","list.insert","list.removeAt","list.chunk",
+            "list.sortFloat","list.sortIntDesc","list.sortStringDesc","list.sortFloatDesc",
+            "list.binarySearch","os.args","os.setEnv","os.unsetEnv","os.chdir",
+            "random.seed","random.bool","random.int","random.float","file.walk","file.glob"};
         if(!known.count(name)) fail(t,"E101","Fungsi tidak ditemukan "+name);
         if(name=="os.cwd"){
             require(args.empty(),t);
@@ -112,11 +123,120 @@ struct Engine {
                     chrono::steady_clock::now().time_since_epoch()).count();
             return checked(t,"Int",(Wide)ms);
         }
+        if(name=="time.nowSeconds"){
+            require(args.empty(),t);
+            if(checking) return Value("Int");
+            long long s=chrono::duration_cast<chrono::seconds>(
+                chrono::system_clock::now().time_since_epoch()).count();
+            return checked(t,"Int",(Wide)s);
+        }
+        if(name=="time.sleep"){
+            require(args.size()==1&&args[0].type=="Int",t);
+            if(checking) return Value("Unit");
+            if(args[0].n<0) fail(t,"R304","Durasi tidur negatif");
+            this_thread::sleep_for(chrono::milliseconds((long long)args[0].n));
+            return Value("Unit");
+        }
+        if(name=="time.iso"){
+            require(args.size()==1&&args[0].type=="Int",t);
+            if(checking) return Value("String");
+            long long total=(long long)args[0].n;
+            long long secs=total>=0?total/1000:(total-999)/1000;
+            long long milli=total-secs*1000;
+            long long days=secs/86400,rem=secs%86400;
+            if(rem<0){rem+=86400;--days;}
+            long long h=rem/3600,mi=(rem%3600)/60,se=rem%60;
+            long long z=days+719468;
+            long long era=(z>=0?z:z-146096)/146097;
+            long long doe=z-era*146097;
+            long long yoe=(doe-doe/1460+doe/36524-doe/146096)/365;
+            long long y=yoe+era*400;
+            long long doy=doe-(365*yoe+yoe/4-yoe/100);
+            long long mp=(5*doy+2)/153;
+            long long d=doy-(153*mp+2)/5+1;
+            long long mo=mp+(mp<10?3:-9);
+            y+=mo<=2;
+            char buf[96];
+            snprintf(buf,sizeof buf,"%04lld-%02lld-%02lldT%02lld:%02lld:%02lld.%03lldZ",
+                y,mo,d,h,mi,se,milli);
+            return {"String",0,buf};
+        }
+        if(name=="time.parseIso"){
+            require(args.size()==1&&args[0].type=="String",t);
+            Value v("Int");
+            if(checking) return v;
+            auto& str=args[0].str;
+            auto dig=[&](size_t at,int n,long long& out){
+                if(at+(size_t)n>str.size()) return false;
+                long long r=0;
+                for(int i=0;i<n;i++){
+                    char c=str[at+i];
+                    if(c<'0'||c>'9') return false;
+                    r=r*10+(c-'0');
+                }
+                out=r;return true;
+            };
+            if(str.size()!=20&&str.size()!=24){v.failed=true;return v;}
+            long long Y,mo,d,h,mi,se,ms=0;
+            if(str[4]!='-'||str[7]!='-'||(str[10]!='T'&&str[10]!='t')||
+               str[13]!=':'||str[16]!=':'){
+                v.failed=true;return v;
+            }
+            if(!dig(0,4,Y)||!dig(5,2,mo)||!dig(8,2,d)||!dig(11,2,h)||
+               !dig(14,2,mi)||!dig(17,2,se)){
+                v.failed=true;return v;
+            }
+            if(str.size()==24){
+                if(str[19]!='.'||(str[23]!='Z'&&str[23]!='z')||!dig(20,3,ms)){
+                    v.failed=true;return v;
+                }
+            }else if(str[19]!='Z'&&str[19]!='z'){
+                v.failed=true;return v;
+            }
+            bool leap=(Y%4==0&&(Y%100!=0||Y%400==0));
+            static const int mdays[]={0,31,28,31,30,31,30,31,31,30,31,30,31};
+            if(mo<1||mo>12||h>23||mi>59||se>59||d<1||
+               d>(mo==2?(leap?29:28):mdays[mo])){
+                v.failed=true;return v;
+            }
+            long long yy=Y-(mo<=2);
+            long long era=(yy>=0?yy:yy-399)/400;
+            long long yoe=yy-era*400;
+            long long doy=(153*(mo+(mo>2?-3:9))+2)/5+d-1;
+            long long doe=yoe*365+yoe/4-yoe/100+doy;
+            long long days=era*146097+doe-719468;
+            long long total=((days*86400+h*3600+mi*60+se)*1000+ms);
+            v.n=total;
+            return v;
+        }
+        if(name=="os.args"){
+            require(args.empty(),t);
+            if(checking) return Value("[String]");
+            Value v("[String]");
+            for(auto& arg:programArgs) v.items.emplace_back("String",0,arg);
+            return v;
+        }
+        if(name=="random.bool"||name=="random.float"){
+            require(args.empty(),t);
+            if(checking) return Value(name=="random.float"?"Float":"Bool");
+            auto next=[&](){
+                rng+=0x9E3779B97F4A7C15ULL;
+                unsigned long long z=rng;
+                z=(z^(z>>30))*0xBF58476D1CE4E5B9ULL;
+                z=(z^(z>>27))*0x94D049BB133111EBULL;
+                return z^(z>>31);
+            };
+            if(name=="random.bool") return {"Bool",(next()>>63)!=0};
+            double d=(double)(next()>>11)*(1.0/9007199254740992.0);
+            return floating(t,d);
+        }
         require(!args.empty(),t);
         auto& a=args[0];
         if(name=="math.min"||name=="math.max"){
-            require(args.size()==2&&a.type=="Int"&&args[1].type=="Int",t);
-            return {"Int",name=="math.min"?min(a.n,args[1].n):max(a.n,args[1].n)};
+            require(args.size()==2&&(a.type=="Int"||a.type=="Float")&&a.type==args[1].type,t);
+            if(a.type=="Int") return {"Int",name=="math.min"?min(a.n,args[1].n):max(a.n,args[1].n)};
+            if(checking) return Value("Float");
+            return floating(t,name=="math.min"?min(a.real,args[1].real):max(a.real,args[1].real));
         }
         if(name=="math.gcd"||name=="math.lcm"){
             require(args.size()==2&&a.type=="Int"&&args[1].type=="Int",t);
@@ -160,6 +280,43 @@ struct Engine {
             }
             return {"Int",(Wide)lo};
         }
+        if(name=="math.floor"||name=="math.ceil"||name=="math.round"||name=="math.trunc"){
+            require(args.size()==1&&a.type=="Float",t);
+            if(checking) return Value("Float");
+            double r=name=="math.floor"?realmath::floor(a.real):
+                     name=="math.ceil"?realmath::ceil(a.real):
+                     name=="math.round"?realmath::round(a.real):realmath::trunc(a.real);
+            return floating(t,r);
+        }
+        if(name=="math.sqrt"){
+            require(args.size()==1&&a.type=="Float",t);
+            Value v("Float");
+            if(checking) return v;
+            if(a.real<0){v.failed=true;return v;}
+            return floating(t,realmath::sqrt(a.real));
+        }
+        if(name=="math.pow"){
+            require(args.size()==2&&a.type=="Float"&&args[1].type=="Float",t);
+            Value v("Float");
+            if(checking) return v;
+            double x=a.real,y=args[1].real;
+            if(x<0&&realmath::trunc(y)!=y){v.failed=true;return v;}
+            if(x==0&&y<0){v.failed=true;return v;}
+            double r=realmath::pow(x,y);
+            if(!isfinite(r)){v.failed=true;return v;}
+            v.real=r;return v;
+        }
+        if(name=="math.clamp"){
+            require(args.size()==3&&(a.type=="Int"||a.type=="Float")&&
+                    a.type==args[1].type&&a.type==args[2].type,t);
+            if(a.type=="Int"){
+                if(args[1].n>args[2].n) fail(t,"R304","Rentang clamp tidak sah");
+                return {"Int",min(max(a.n,args[1].n),args[2].n)};
+            }
+            if(checking) return Value("Float");
+            if(args[1].real>args[2].real) fail(t,"R304","Rentang clamp tidak sah");
+            return floating(t,min(max(a.real,args[1].real),args[2].real));
+        }
         if(name=="text.contains"||name=="text.starts"||name=="text.ends"){
             require(args.size()==2&&a.type=="String"&&args[1].type=="String",t);
             if(checking) return Value("Bool");
@@ -190,29 +347,32 @@ struct Engine {
             for(size_t i=0;i<a.items.size();++i){if(i) r+=args[1].str;r+=a.items[i].str;}
             return {"String",0,move(r)};
         }
-        if(name=="text.replace"){
+        if(name=="text.replace"||name=="text.replaceAll"||name=="text.replaceFirst"){
             require(args.size()==3&&a.type=="String"&&args[1].type=="String"&&args[2].type=="String",t);
             if(checking) return Value("String");
             auto& old=args[1].str;auto& fresh=args[2].str;
             if(old.empty()) return {"String",0,a.str};
             string r;
             size_t pos=0;
+            bool once=name=="text.replaceFirst";
             while(true){
                 auto next=a.str.find(old,pos);
                 if(next==string::npos){r.append(a.str,pos,string::npos);break;}
                 r.append(a.str,pos,next-pos);r+=fresh;pos=next+old.size();
+                if(once){r.append(a.str,pos,string::npos);break;}
             }
             return {"String",0,move(r)};
         }
-        if(name=="text.trim"||name=="text.upper"||name=="text.lower"){
+        if(name=="text.trim"||name=="text.trimStart"||name=="text.trimEnd"||
+           name=="text.upper"||name=="text.lower"){
             require(args.size()==1&&a.type=="String",t);
             if(checking) return Value("String");
             string r=a.str;
-            if(name=="text.trim"){
+            if(name=="text.trim"||name=="text.trimStart"||name=="text.trimEnd"){
                 auto ws=[](unsigned char c){return c==' '||c=='\t'||c=='\n'||c=='\r'||c=='\v'||c=='\f';};
                 size_t i=0,j=r.size();
-                while(i<j&&ws((unsigned char)r[i])) ++i;
-                while(j>i&&ws((unsigned char)r[j-1])) --j;
+                if(name!="text.trimEnd") while(i<j&&ws((unsigned char)r[i])) ++i;
+                if(name!="text.trimStart") while(j>i&&ws((unsigned char)r[j-1])) --j;
                 return {"String",0,r.substr(i,j-i)};
             }
             for(auto& c:r){
@@ -221,6 +381,53 @@ struct Engine {
                 else if(name=="text.lower"&&u>='A'&&u<='Z') c=char(u+32);
             }
             return {"String",0,move(r)};
+        }
+        if(name=="text.normalize"){
+            require(args.size()==1&&a.type=="String",t);
+            if(checking) return Value("String");
+            auto ws=[](unsigned char c){return c==' '||c=='\t'||c=='\n'||c=='\r'||c=='\v'||c=='\f';};
+            string r;
+            bool pending=false;
+            for(unsigned char c:a.str){
+                if(ws(c)){if(!r.empty()) pending=true;continue;}
+                if(pending){r+=' ';pending=false;}
+                r+=(char)c;
+            }
+            return {"String",0,move(r)};
+        }
+        if(name=="text.splitLines"){
+            require(args.size()==1&&a.type=="String",t);
+            if(checking) return Value("[String]");
+            Value v("[String]");
+            auto push=[&](size_t start,size_t len){
+                if(len&&a.str[start+len-1]=='\r') --len;
+                v.items.emplace_back("String",0,a.str.substr(start,len));
+            };
+            if(a.str.empty()) return v;
+            size_t start=0;
+            while(start<a.str.size()){
+                auto nl=a.str.find('\n',start);
+                if(nl==string::npos){push(start,a.str.size()-start);break;}
+                push(start,nl-start);start=nl+1;
+            }
+            return v;
+        }
+        if(name=="text.compare"||name=="text.equalsIgnoreCase"){
+            require(args.size()==2&&a.type=="String"&&args[1].type=="String",t);
+            if(name=="text.compare"){
+                if(checking) return Value("Int");
+                int c=a.str<args[1].str?-1:a.str>args[1].str?1:0;
+                return {"Int",c};
+            }
+            if(checking) return Value("Bool");
+            if(a.str.size()!=args[1].str.size()) return {"Bool",false};
+            for(size_t i=0;i<a.str.size();i++){
+                unsigned char x=(unsigned char)a.str[i],y=(unsigned char)args[1].str[i];
+                if(x>='A'&&x<='Z') x=char(x+32);
+                if(y>='A'&&y<='Z') y=char(y+32);
+                if(x!=y) return {"Bool",false};
+            }
+            return {"Bool",true};
         }
         if(name=="text.indexOf"||name=="text.count"){
             require(args.size()==2&&a.type=="String"&&args[1].type=="String",t);
@@ -275,6 +482,8 @@ struct Engine {
                 i+=len;cuts.push_back(i);
             }
             Wide lo=args[1].n,hi=args[2].n,n=(Wide)cuts.size()-1;
+            if(lo<0) lo+=n;
+            if(hi<0) hi+=n;
             if(lo<0||hi<lo||hi>n){v.failed=true;return v;}
             v.str=a.str.substr(cuts[(size_t)lo],cuts[(size_t)hi]-cuts[(size_t)lo]);
             return v;
@@ -419,6 +628,86 @@ struct Engine {
             }
             return {"Bool",false};
         }
+        if(name=="list.min"||name=="list.max"){
+            require(args.size()==1&&(a.type=="[Int]"||a.type=="[Float]"),t);
+            Value v(inner(a.type));
+            if(checking) return v;
+            if(a.items.empty()){v.failed=true;return v;}
+            auto best=a.items[0];
+            for(auto& it:a.items){
+                bool better=a.type=="[Float]"?
+                    (name=="list.min"?it.real<best.real:it.real>best.real):
+                    (name=="list.min"?it.n<best.n:it.n>best.n);
+                if(better) best=it;
+            }
+            return best;
+        }
+        if(name=="list.binarySearch"){
+            require(args.size()==2&&a.type=="[Int]"&&args[1].type=="Int",t);
+            if(checking) return Value("Int");
+            long long lo=0,hi=(long long)a.items.size()-1;
+            while(lo<=hi){
+                long long mid=lo+(hi-lo)/2;
+                if(a.items[(size_t)mid].n<args[1].n) lo=mid+1;
+                else if(a.items[(size_t)mid].n>args[1].n) hi=mid-1;
+                else return {"Int",(Wide)mid};
+            }
+            return {"Int",-1};
+        }
+        if(name=="list.insert"){
+            require(args.size()==3&&isList(a.type)&&args[1].type=="Int"&&
+                    inner(a.type)==args[2].type,t);
+            Value v(a.type);
+            if(checking) return v;
+            Wide idx=args[1].n,n=(Wide)a.items.size();
+            if(idx<0||idx>n){v.failed=true;return v;}
+            v.items=a.items;
+            v.items.insert(v.items.begin()+(ptrdiff_t)idx,args[2]);
+            return v;
+        }
+        if(name=="list.removeAt"){
+            require(args.size()==2&&isList(a.type)&&args[1].type=="Int",t);
+            Value v(a.type);
+            if(checking) return v;
+            Wide idx=args[1].n,n=(Wide)a.items.size();
+            if(idx<0||idx>=n){v.failed=true;return v;}
+            v.items=a.items;
+            v.items.erase(v.items.begin()+(ptrdiff_t)idx);
+            return v;
+        }
+        if(name=="list.chunk"){
+            require(args.size()==2&&isList(a.type)&&args[1].type=="Int",t);
+            Value v("["+a.type+"]");
+            if(checking) return v;
+            Wide size=args[1].n;
+            if(size<=0){v.failed=true;return v;}
+            for(size_t i=0;i<a.items.size();i+=(size_t)size){
+                Value part(a.type);
+                size_t end=min(a.items.size(),i+(size_t)size);
+                part.items.assign(a.items.begin()+(ptrdiff_t)i,a.items.begin()+(ptrdiff_t)end);
+                v.items.push_back(move(part));
+            }
+            return v;
+        }
+        if(name=="list.sortFloat"||name=="list.sortFloatDesc"||
+           name=="list.sortIntDesc"||name=="list.sortStringDesc"){
+            bool fl=name=="list.sortFloat"||name=="list.sortFloatDesc";
+            string want=fl?"[Float]":name=="list.sortStringDesc"?"[String]":"[Int]";
+            require(args.size()==1&&a.type==want,t);
+            if(checking) return Value(a.type);
+            Value v=a;
+            bool desc=name.ends_with("Desc");
+            if(fl)
+                stable_sort(v.items.begin(),v.items.end(),[desc](auto& x,auto& y){
+                    return desc?x.real>y.real:x.real<y.real;});
+            else if(want=="[String]")
+                stable_sort(v.items.begin(),v.items.end(),[desc](auto& x,auto& y){
+                    return desc?x.str>y.str:x.str<y.str;});
+            else
+                stable_sort(v.items.begin(),v.items.end(),[desc](auto& x,auto& y){
+                    return desc?x.n>y.n:x.n<y.n;});
+            return v;
+        }
         if(name=="path.join"||name=="path.dirname"||name=="path.basename"||
            name=="path.ext"||name=="path.isAbs"){
             if(name=="path.join")
@@ -462,6 +751,57 @@ struct Engine {
                 if(!raw||!validUTF(raw)){v.failed=true;return v;}
                 v.str=raw;
             }
+            return v;
+        }
+        if(name=="os.setEnv"||name=="os.unsetEnv"){
+            require(args.size()==(name=="os.setEnv"?2:1)&&a.type=="String"&&
+                    (name=="os.unsetEnv"||args[1].type=="String"),t);
+            Value v("Bool");
+            if(checking) return v;
+            auto badName=[](const string& k){
+                return k.empty()||k.find('\0')!=string::npos||k.find('=')!=string::npos;
+            };
+            if(badName(a.str)||(name=="os.setEnv"&&args[1].str.find('\0')!=string::npos)){
+                v.failed=true;return v;
+            }
+            int rc=name=="os.setEnv"?setenv(a.str.c_str(),args[1].str.c_str(),1)
+                                    :unsetenv(a.str.c_str());
+            if(rc==0) v.n=1;else v.failed=true;
+            return v;
+        }
+        if(name=="os.chdir"){
+            require(args.size()==1&&a.type=="String",t);
+            Value v("Bool");
+            if(!checking){
+                if(a.str.empty()||a.str.find('\0')!=string::npos){v.failed=true;return v;}
+                error_code ec;
+                std::filesystem::current_path(std::filesystem::path(a.str),ec);
+                if(ec) v.failed=true;else v.n=1;
+            }
+            return v;
+        }
+        if(name=="random.seed"){
+            require(args.size()==1&&a.type=="Int",t);
+            if(checking) return Value("Bool");
+            rng=(unsigned long long)a.n;
+            return {"Bool",true};
+        }
+        if(name=="random.int"){
+            require(args.size()==2&&a.type=="Int"&&args[1].type=="Int",t);
+            if(checking) return Value("Int");
+            auto next=[&](){
+                rng+=0x9E3779B97F4A7C15ULL;
+                unsigned long long z=rng;
+                z=(z^(z>>30))*0xBF58476D1CE4E5B9ULL;
+                z=(z^(z>>27))*0x94D049BB133111EBULL;
+                return z^(z>>31);
+            };
+            Wide lo=args[0].n,hi=args[1].n;
+            Value v("Int");
+            if(lo>hi){v.failed=true;return v;}
+            unsigned long long span=(unsigned long long)hi-(unsigned long long)lo+1ULL;
+            unsigned long long offset=span?next()%span:next();
+            v.n=(Wide)((unsigned __int128)lo+offset);
             return v;
         }
         if(name=="hex.encode"||name=="hex.decode"){
@@ -723,6 +1063,81 @@ struct Engine {
             }
             return v;
         }
+        if(name=="file.walk"){
+            require(args.size()==1&&a.type=="String",t);
+            Value v("[String]");
+            if(checking) return v;
+            if(a.str.empty()||a.str.find('\0')!=string::npos||!validUTF(a.str)){
+                v.failed=true;return v;
+            }
+            error_code ec;
+            if(!std::filesystem::is_directory(std::filesystem::path(a.str),ec)||ec){
+                v.failed=true;return v;
+            }
+            string base=a.str;
+            while(base.size()>1&&base.back()=='/') base.pop_back();
+            bool ok=true;
+            auto rec=[&](auto&& self,const string& dir,int depth)->void{
+                if(!ok) return;
+                if(depth>64){ok=false;return;}
+                error_code e;
+                std::filesystem::directory_iterator it(std::filesystem::path(dir),e),end;
+                if(e){ok=false;return;}
+                for(;!e&&it!=end;it.increment(e)){
+                    string name=it->path().filename().string();
+                    if(!validUTF(name)){ok=false;return;}
+                    string child=dir=="/"?dir+name:dir+"/"+name;
+                    v.items.emplace_back("String",0,child);
+                    error_code se;
+                    auto st=it->symlink_status(se);
+                    if(se){ok=false;return;}
+                    if(std::filesystem::is_directory(st)&&!std::filesystem::is_symlink(st))
+                        self(self,child,depth+1);
+                }
+                if(e) ok=false;
+            };
+            rec(rec,base,0);
+            if(!ok){v.failed=true;return v;}
+            sort(v.items.begin(),v.items.end(),[](auto& x,auto& y){return x.str<y.str;});
+            return v;
+        }
+        if(name=="file.glob"){
+            require(args.size()==1&&a.type=="String",t);
+            Value v("[String]");
+            if(checking) return v;
+            if(a.str.empty()||a.str.find('\0')!=string::npos||!validUTF(a.str)){
+                v.failed=true;return v;
+            }
+            auto slash=a.str.find_last_of('/');
+            string dir=slash==string::npos?".":slash==0?"/":a.str.substr(0,slash);
+            string prefix=slash==string::npos?"":a.str.substr(0,slash+1);
+            string pat=slash==string::npos?a.str:a.str.substr(slash+1);
+            error_code ec;
+            if(pat.empty()||!std::filesystem::is_directory(std::filesystem::path(dir),ec)||ec){
+                v.failed=true;return v;
+            }
+            auto match=[](const string& name,const string& glob){
+                size_t i=0,j=0,star=string::npos,mark=0;
+                while(i<name.size()){
+                    if(j<glob.size()&&(glob[j]=='?'||glob[j]==name[i])){++i;++j;}
+                    else if(j<glob.size()&&glob[j]=='*'){star=j++;mark=i;}
+                    else if(star!=string::npos){j=star+1;i=++mark;}
+                    else return false;
+                }
+                while(j<glob.size()&&glob[j]=='*') ++j;
+                return j==glob.size();
+            };
+            std::filesystem::directory_iterator it(std::filesystem::path(dir),ec),end;
+            if(ec){v.failed=true;return v;}
+            for(;!ec&&it!=end;it.increment(ec)){
+                string name=it->path().filename().string();
+                if(!validUTF(name)){v.failed=true;return v;}
+                if(match(name,pat)) v.items.emplace_back("String",0,prefix+name);
+            }
+            if(ec){v.failed=true;return v;}
+            sort(v.items.begin(),v.items.end(),[](auto& x,auto& y){return x.str<y.str;});
+            return v;
+        }
         if(name=="json.parse"){
             require(args.size()==1&&a.type=="String",t);
             Value v("Json");
@@ -807,7 +1222,9 @@ struct Engine {
         }
         require(args.size()==1,t);
         if(name=="math.abs"){
-            require(a.type=="Int",t);
+            require(args.size()==1&&(a.type=="Int"||a.type=="Float"),t);
+            if(a.type=="Float")
+                return checking?Value("Float"):floating(t,a.real<0?-a.real:a.real);
             return checking?Value("Int"):checked(t,"Int",a.n<0?-a.n:a.n);
         }
         if(name=="str"){
@@ -911,7 +1328,10 @@ struct Engine {
                s=="file.rename"||s=="file.mkdir"||s=="file.removeDir"||s=="file.listDir"||
                s=="file.copy"||s=="file.lines"||s=="text.slice"||s=="text.padStart"||
                s=="text.padEnd"||s=="json.parse"||s=="json.asString"||s=="json.asInt"||
-               s=="json.asFloat"||s=="json.asBool";
+               s=="json.asFloat"||s=="json.asBool"||s=="math.sqrt"||s=="math.pow"||
+               s=="time.parseIso"||s=="list.min"||s=="list.max"||s=="list.insert"||
+               s=="list.removeAt"||s=="list.chunk"||s=="os.setEnv"||s=="os.unsetEnv"||
+               s=="os.chdir"||s=="random.int"||s=="file.walk"||s=="file.glob";
     }
     Value eval(const Node& a,Env& env,string expected="",bool allowResult=false){
         auto value=evaluate(a,env,expected,allowResult);
@@ -1176,7 +1596,7 @@ struct Engine {
             if(!names.insert(s).second||integers.count(s)||primitives.count(s)) fail(a.t,"E102","Nama duplikat");
             if(a.op=="use"){
                 if(s!="file"&&s!="math"&&s!="text"&&s!="time"&&s!="list"&&s!="path"&&
-                   s!="os"&&s!="hex"&&s!="base64"&&s!="url"&&s!="json")
+                   s!="os"&&s!="hex"&&s!="base64"&&s!="url"&&s!="json"&&s!="random")
                     fail(a.t,"E101","Modul tidak ditemukan");
                 modules.insert(s);
             }else if(a.op=="type") records[s]=&a;

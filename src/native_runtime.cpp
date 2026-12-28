@@ -1,11 +1,15 @@
 // Freestanding Linux x86-64 runtime. No headers from the host language runtime.
 #include "native_api.hpp"
+#include "realmath.hpp"
 using U=unsigned long;
 using I=__int128;
 using UI=unsigned __int128;
 using Byte=unsigned char;
 using V=Cell;
 using D=const Args;
+struct EnvSlot {char* key;U klen;char* val;U vlen;bool unset;};
+struct State {U argc;char** argv;unsigned long long rng;U envCount,envCap;EnvSlot* env;};
+static State* ST(){return (State*)0x800000UL;}
 #define EXPORT(n) ".byte 0xe9\n.long rt" #n " - . - 4\n"
 asm(".pushsection .table,\"ax\"\n" ORKU_OPS(EXPORT) ".popsection\n");
 #define OP(n) extern "C" void rt##n(V* f,D* d)
@@ -92,6 +96,15 @@ extern "C" V* rtLeave(V* f,D* d){
     for(U i=0;i<frame->count;i++) release(f[i]);
     sys(11,long(frame),sizeof(Frame)+frame->count*sizeof(V));
     return caller;
+}
+OP(InitArgs){
+    (void)d;
+    auto sp=(U*)f;
+    State* st=ST();
+    st->argc=sp[0];
+    st->argv=(char**)&sp[1];
+    st->rng=0x9E3779B97F4A7C15ULL;
+    st->envCount=0;st->envCap=0;st->env=nullptr;
 }
 OP(Literal){replace(f[d->dst],scalar(d->imm,d->mode));}
 OP(Text){replace(f[d->dst],text((const char*)d->imm,d->a));}
@@ -607,6 +620,14 @@ static V envValue(Block* name){
     if(!nl||hasNul(name)) return failedKind(String);
     const char* n=data(name);
     for(U i=0;i<nl;i++) if(n[i]=='=') return failedKind(String);
+    for(U i=0;i<ST()->envCount;i++){
+        EnvSlot& e=ST()->env[i];
+        if(e.klen==nl&&matchAt(e.key,n,nl)){
+            if(e.unset) return failedKind(String);
+            if(!utf8(e.val,e.vlen)) return failedKind(String);
+            return text(e.val,e.vlen);
+        }
+    }
     long fd=sys(2,long("/proc/self/environ"),0);
     if(fd<0) return failedKind(String);
     V content=scalar(0,String);
@@ -824,10 +845,11 @@ static V textRepeat(Block* a,V count,D* d){
 }
 static V textSlice(Block* s,V lo,V hi){
     I l=integer(lo),h=integer(hi);
-    if(l<0||h<l) return failedKind(String);
     const char* p=data(s);U n=s->size,total=0;
     for(U i=0;i<n;i++) total+=(p[i]&192)!=128;
-    if(U(l)>total||U(h)>total) return failedKind(String);
+    if(l<0) l+=I(total);
+    if(h<0) h+=I(total);
+    if(l<0||h<l||U(h)>total) return failedKind(String);
     U start=n,end=n,cp=0;
     for(U i=0;i<n;i++){
         if((p[i]&192)==128) continue;
@@ -1400,6 +1422,410 @@ static V jsonAsFloat(V a){
 static V jsonAsBool(V a){
     return a.kind==Bool?a:failedKind(Bool);
 }
+
+static V trimSide(Block* a,bool left,bool right){
+    const char* s=data(a);U i=0,j=a->size;
+    if(left) while(i<j&&spaceByte(s[i])) ++i;
+    if(right) while(j>i&&spaceByte(s[j-1])) --j;
+    return text(s+i,j-i);
+}
+static V normalizeText(Block* a){
+    const char* s=data(a);U n=a->size;
+    V v=scalar(0,String);v.heap=block(n+1);v.heap->size=0;
+    bool pending=false;
+    for(U i=0;i<n;i++){
+        if(spaceByte(s[i])){if(v.heap->size) pending=true;continue;}
+        if(pending){bufChar(v,' ');pending=false;}
+        bufChar(v,s[i]);
+    }
+    return v;
+}
+static V replaceOnce(Block* src,Block* old,Block* fresh,D* d){
+    const char* s=data(src);U n=src->size;
+    if(!old->size) return text(s,n);
+    const char* p=data(old);U m=old->size;
+    const char* q=data(fresh);U k=fresh->size;
+    U at=n;
+    for(U i=0;i+m<=n;i++) if(matchAt(s+i,p,m)){at=i;break;}
+    if(at==n) return text(s,n);
+    UI total=UI(n)-UI(m)+UI(k);
+    if(total>=(UI(1)<<64)) error(d,"R302","String terlalu besar");
+    U outN=U(total);
+    V v=scalar(0,String);v.heap=block(outN+1);v.heap->size=outN;
+    char* dst=data(v.heap);
+    if(at) bytes(dst,s,at);
+    if(k) bytes(dst+at,q,k);
+    if(n-at-m) bytes(dst+at+k,s+at+m,n-at-m);
+    return v;
+}
+static V compareText(Block* a,Block* b){
+    Block* x=a;Block* y=b;
+    U n=x->size<y->size?x->size:y->size;
+    const char* p=data(x);const char* q=data(y);
+    int r=0;
+    for(U i=0;i<n;i++) if(p[i]!=q[i]){r=(unsigned char)p[i]<(unsigned char)q[i]?-1:1;break;}
+    if(!r) r=x->size==y->size?0:x->size<y->size?-1:1;
+    return scalar(U(long(r)),I64);
+}
+static V equalsIgnoreCaseText(Block* a,Block* b){
+    if(a->size!=b->size) return scalar(0,Bool);
+    const char* x=data(a);const char* y=data(b);
+    for(U i=0;i<a->size;i++){
+        unsigned char p=(unsigned char)x[i],q=(unsigned char)y[i];
+        if(p>='A'&&p<='Z') p=char(p+32);
+        if(q>='A'&&q<='Z') q=char(q+32);
+        if(p!=q) return scalar(0,Bool);
+    }
+    return scalar(1,Bool);
+}
+static void putDigits(char* dst,int n,long long v){
+    for(int i=n-1;i>=0;i--){dst[i]=char('0'+v%10);v/=10;}
+}
+static V timeIso(V ms){
+    long long total=(long long)integer(ms);
+    long long secs=total>=0?total/1000:(total-999)/1000;
+    long long milli=total-secs*1000;
+    long long days=secs/86400,rem=secs%86400;
+    if(rem<0){rem+=86400;--days;}
+    long long h=rem/3600,mi=(rem%3600)/60,se=rem%60;
+    long long z=days+719468;
+    long long era=(z>=0?z:z-146096)/146097;
+    long long doe=z-era*146097;
+    long long yoe=(doe-doe/1460+doe/36524-doe/146096)/365;
+    long long y=yoe+era*400;
+    long long doy=doe-(365*yoe+yoe/4-yoe/100);
+    long long mp=(5*doy+2)/153;
+    long long d=doy-(153*mp+2)/5+1;
+    long long mo=mp+(mp<10?3:-9);
+    y+=mo<=2;
+    char buf[40];
+    bytes(buf,"0000-00-00T00:00:00.000Z",24);
+    putDigits(buf,4,y);putDigits(buf+5,2,mo);putDigits(buf+8,2,d);
+    putDigits(buf+11,2,h);putDigits(buf+14,2,mi);putDigits(buf+17,2,se);
+    putDigits(buf+20,3,milli);
+    return text(buf,24);
+}
+static bool parseDigits(const char* s,U at,int n,long long& out){
+    long long r=0;
+    for(int i=0;i<n;i++){
+        char c=s[at+i];
+        if(c<'0'||c>'9') return false;
+        r=r*10+(c-'0');
+    }
+    out=r;return true;
+}
+static V timeParseIso(Block* s){
+    const char* p=data(s);U n=s->size;
+    if(n!=20&&n!=24) return failedKind(I64);
+    long long Y,mo,d,h,mi,se,ms=0;
+    if(p[4]!='-'||p[7]!='-'||(p[10]!='T'&&p[10]!='t')||p[13]!=':'||p[16]!=':')
+        return failedKind(I64);
+    if(!parseDigits(p,0,4,Y)||!parseDigits(p,5,2,mo)||!parseDigits(p,8,2,d)||
+       !parseDigits(p,11,2,h)||!parseDigits(p,14,2,mi)||!parseDigits(p,17,2,se))
+        return failedKind(I64);
+    if(n==24){
+        if(p[19]!='.'||(p[23]!='Z'&&p[23]!='z')||!parseDigits(p,20,3,ms))
+            return failedKind(I64);
+    }else if(p[19]!='Z'&&p[19]!='z') return failedKind(I64);
+    bool leap=(Y%4==0&&(Y%100!=0||Y%400==0));
+    static const int mdays[]={0,31,28,31,30,31,30,31,31,30,31,30,31};
+    if(mo<1||mo>12||h>23||mi>59||se>59||d<1||
+       d>(mo==2?(leap?29:28):mdays[mo])) return failedKind(I64);
+    long long yy=Y-(mo<=2);
+    long long era=(yy>=0?yy:yy-399)/400;
+    long long yoe=yy-era*400;
+    long long doy=(153*(mo+(mo>2?-3:9))+2)/5+d-1;
+    long long doe=yoe*365+yoe/4-yoe/100+doy;
+    long long days=era*146097+doe-719468;
+    long long total=(days*86400+h*3600+mi*60+se)*1000+ms;
+    return scalar(U(total),I64);
+}
+static U rngNext(){
+    ST()->rng+=0x9E3779B97F4A7C15ULL;
+    U z=ST()->rng;
+    z=(z^(z>>30))*0xBF58476D1CE4E5B9ULL;
+    z=(z^(z>>27))*0x94D049BB133111EBULL;
+    return z^(z>>31);
+}
+static V randomInt(V lo,V hi){
+    I l=integer(lo),h=integer(hi);
+    if(l>h) return failedKind(I64);
+    U span=U(h)-U(l)+1;
+    U off=span?rngNext()%span:rngNext();
+    I r=l+I(off);
+    return scalar(U(r),I64);
+}
+static V randomFloat(D* d){
+    U z=rngNext()>>11;
+    double x=(double)(long long)z*(1.0/9007199254740992.0);
+    return floating(x,d);
+}
+static V osArgs(){
+    V v=scalar(0,List);v.heap=block(sizeof(Entry)*8);v.heap->size=0;
+    for(U i=1;i<ST()->argc;i++){
+        U n=len(ST()->argv[i]);
+        listPush(v,text(ST()->argv[i],n));
+    }
+    return v;
+}
+static char* dupBytes(const char* s,U n){
+    char* p=(char*)allocate(n+1);
+    if(n) bytes(p,s,n);
+    p[n]=0;
+    return p;
+}
+static EnvSlot* findEnv(const char* n,U nl){
+    for(U i=0;i<ST()->envCount;i++)
+        if(ST()->env[i].klen==nl&&matchAt(ST()->env[i].key,n,nl)) return &ST()->env[i];
+    return nullptr;
+}
+static V setEnvNative(Block* name,Block* val){
+    const char* n=data(name);U nl=name->size;
+    if(!nl||hasNul(name)||hasNul(val)) return failedKind(Bool);
+    for(U i=0;i<nl;i++) if(n[i]=='=') return failedKind(Bool);
+    EnvSlot* e=findEnv(n,nl);
+    if(!e){
+        if(ST()->envCount==ST()->envCap){
+            U nc=ST()->envCap?ST()->envCap*2:8;
+            EnvSlot* ne=(EnvSlot*)allocate(sizeof(EnvSlot)*nc);
+            if(ST()->envCount) bytes((char*)ne,(char*)ST()->env,sizeof(EnvSlot)*ST()->envCount);
+            ST()->env=ne;ST()->envCap=nc;
+        }
+        e=&ST()->env[ST()->envCount++];
+        e->key=dupBytes(n,nl);e->klen=nl;
+    }
+    e->val=(char*)allocate(val->size+1);
+    if(val->size) bytes(e->val,data(val),val->size);
+    e->val[val->size]=0;e->vlen=val->size;e->unset=false;
+    return scalar(1,Bool);
+}
+static V unsetEnvNative(Block* name){
+    const char* n=data(name);U nl=name->size;
+    if(!nl||hasNul(name)) return failedKind(Bool);
+    for(U i=0;i<nl;i++) if(n[i]=='=') return failedKind(Bool);
+    EnvSlot* e=findEnv(n,nl);
+    if(!e){
+        if(ST()->envCount==ST()->envCap){
+            U nc=ST()->envCap?ST()->envCap*2:8;
+            EnvSlot* ne=(EnvSlot*)allocate(sizeof(EnvSlot)*nc);
+            if(ST()->envCount) bytes((char*)ne,(char*)ST()->env,sizeof(EnvSlot)*ST()->envCount);
+            ST()->env=ne;ST()->envCap=nc;
+        }
+        e=&ST()->env[ST()->envCount++];
+        e->key=dupBytes(n,nl);e->klen=nl;
+    }
+    e->val=nullptr;e->vlen=0;e->unset=true;
+    return scalar(1,Bool);
+}
+static V chdirNative(Block* path){
+    if(!path->size||hasNul(path)) return failedKind(Bool);
+    return sys(80,long(data(path)))==0?scalar(1,Bool):failedKind(Bool);
+}
+static V listMinMax(Block* a,bool wantMax){
+    U n=a->size;
+    if(!n) return failedKind(Float);
+    V best=entries(a)[0].value;
+    for(U i=1;i<n;i++){
+        V x=entries(a)[i].value;
+        bool better=best.kind==Float?(wantMax?real(x)>real(best):real(x)<real(best)):
+                    (wantMax?integer(x)>integer(best):integer(x)<integer(best));
+        if(better) best=x;
+    }
+    return scalar(best.bits,best.kind);
+}
+static V listInsert(Block* a,V idx,V item){
+    I at=integer(idx),n=I(a->size);
+    if(at<0||at>n) return failedKind(List);
+    V v=scalar(0,List);v.heap=block(sizeof(Entry)*(a->size+1));v.heap->size=a->size+1;
+    Entry* es=entries(v.heap);Entry* src=entries(a);
+    for(U i=0;i<a->size;i++){es[i].key=i;es[i].value=src[i].value;retain(es[i].value);}
+    for(U i=a->size;i>U(at);i--) es[i]=es[i-1];
+    es[U(at)].key=U(at);es[U(at)].value=item;retain(item);
+    return v;
+}
+static V listRemoveAt(Block* a,V idx){
+    I at=integer(idx),n=I(a->size);
+    if(at<0||at>=n) return failedKind(List);
+    U count=a->size-1;
+    V v=scalar(0,List);v.heap=block(sizeof(Entry)*count);v.heap->size=count;
+    Entry* es=entries(v.heap);Entry* src=entries(a);
+    for(U i=0,j=0;i<a->size;i++){
+        if(i==U(at)) continue;
+        es[j].key=j;es[j].value=src[i].value;retain(es[j].value);++j;
+    }
+    return v;
+}
+static V listChunk(Block* a,V size){
+    I sz=integer(size);
+    if(sz<=0) return failedKind(List);
+    U step=U(sz),n=a->size;
+    V outer=scalar(0,List);outer.heap=block(sizeof(Entry)*8);outer.heap->size=0;
+    for(U start=0;start<n;start+=step){
+        U end=start+step;if(end>n) end=n;
+        U count=end-start;
+        V part=scalar(0,List);part.heap=block(sizeof(Entry)*count);part.heap->size=count;
+        for(U i=0;i<count;i++){
+            auto& e=entries(part.heap)[i];e.key=i;e.value=entries(a)[start+i].value;retain(e.value);
+        }
+        listPush(outer,part);
+    }
+    return outer;
+}
+static V listSortTyped(Block* a,bool fl,bool str,bool desc){
+    V v=listCopy(a);U n=v.heap->size;Entry* es=entries(v.heap);
+    for(U i=1;i<n;i++){
+        Entry key=es[i];U j=i;
+        while(j>0){
+            V prev=es[j-1].value,x=key.value;
+            bool greater;
+            if(fl) greater=desc?real(prev)<real(x):real(prev)>real(x);
+            else if(str) greater=desc?textOrder(prev,x)<0:textOrder(prev,x)>0;
+            else greater=desc?integer(prev)<integer(x):integer(prev)>integer(x);
+            if(!greater) break;
+            es[j]=es[j-1];--j;
+        }
+        es[j]=key;
+    }
+    return v;
+}
+static V listBinarySearch(Block* a,V key){
+    I k=integer(key),lo=0,hi=I(a->size)-1;
+    while(lo<=hi){
+        I mid=lo+(hi-lo)/2;
+        I cur=integer(entries(a)[U(mid)].value);
+        if(cur<k) lo=mid+1;
+        else if(cur>k) hi=mid-1;
+        else return scalar(U(mid));
+    }
+    return scalar(U(-1));
+}
+static V makeChild(Block* dir,const char* name,U n){
+    U base=dir->size;
+    bool slash=base&&data(dir)[base-1]=='/';
+    V v=scalar(0,String);v.heap=block(base+n+(slash?1:2));v.heap->size=0;
+    if(base) bufAppend(v,data(dir),base);
+    if(!slash) bufChar(v,'/');
+    bufAppend(v,name,n);
+    return v;
+}
+static bool walkInto(Block* dir,int depth,V& out){
+    long fd=sys(2,long(data(dir)),0200000|02000000,0);
+    if(fd<0) return false;
+    bool ok=true;
+    char buf[4096];
+    while(ok){
+        long r=sys(217,fd,long(buf),sizeof buf);
+        if(r==-4) continue;
+        if(r<0){ok=false;break;}
+        if(r==0) break;
+        U off=0,limit=U(r);
+        while(off<limit){
+            if(off+19>limit){ok=false;break;}
+            U reclen=U((unsigned char)buf[off+16])|(U((unsigned char)buf[off+17])<<8);
+            if(reclen<19||off+reclen>limit){ok=false;break;}
+            const char* name=buf+off+19;U nl=0;
+            while(off+19+nl<off+reclen&&name[nl]) ++nl;
+            if(!(nl==1&&name[0]=='.')&&!(nl==2&&name[0]=='.'&&name[1]=='.')){
+                if(!utf8(name,nl)){ok=false;break;}
+                V child=makeChild(dir,name,nl);
+                U sz=0;unsigned mode=0;
+                bool isdir=statPath(child.heap,sz,mode,false)&&(mode&0170000)==0040000;
+                V rec=child;
+                if(isdir){retain(rec);listPush(out,child);}
+                else listPush(out,child);
+                if(isdir){
+                    if(depth>=64||!walkInto(rec.heap,depth+1,out)){release(rec);ok=false;break;}
+                    release(rec);
+                }
+            }
+            off+=reclen;
+        }
+    }
+    sys(3,fd);
+    return ok;
+}
+static V fileWalk(Block* root){
+    if(!root->size||hasNul(root)||!utf8(data(root),root->size)) return failedKind(List);
+    U sz=0;unsigned mode=0;
+    if(!statPath(root,sz,mode,true)||(mode&0170000)!=0040000) return failedKind(List);
+    U base=root->size;
+    while(base>1&&data(root)[base-1]=='/') --base;
+    V dir=text(data(root),base);
+    V out=scalar(0,List);out.heap=block(sizeof(Entry)*8);out.heap->size=0;
+    bool ok=walkInto(dir.heap,0,out);
+    release(dir);
+    if(!ok){release(out);return failedKind(List);}
+    Entry* es=entries(out.heap);U n=out.heap->size;
+    for(U i=1;i<n;i++){
+        Entry key=es[i];U j=i;
+        while(j>0&&textOrder(es[j-1].value,key.value)>0){es[j]=es[j-1];--j;}
+        es[j]=key;
+    }
+    return out;
+}
+static bool globMatch(const char* s,U n,const char* p,U m){
+    U i=0,j=0,star=n,mk=0;
+    while(i<n){
+        if(j<m&&(p[j]=='?'||p[j]==s[i])){++i;++j;}
+        else if(j<m&&p[j]=='*'){star=j++;mk=i;}
+        else if(star!=n){j=star+1;i=++mk;}
+        else return false;
+    }
+    while(j<m&&p[j]=='*') ++j;
+    return j==m;
+}
+static V fileGlob(Block* pat){
+    if(!pat->size||hasNul(pat)||!utf8(data(pat),pat->size)) return failedKind(List);
+    const char* p=data(pat);U n=pat->size,slash=n;
+    for(U i=n;i>0;i--) if(p[i-1]=='/'){slash=i-1;break;}
+    U plen;const char* pp;
+    const char* prefix=nullptr;U prelen=0;
+    if(slash==n){pp=p;plen=n;}
+    else if(slash==0){pp=p+1;plen=n-1;prefix=p;prelen=slash+1;}
+    else{pp=p+slash+1;plen=n-slash-1;prefix=p;prelen=slash+1;}
+    if(!plen) return failedKind(List);
+    V dir=slash==n?text(".",1):slash==0?text("/",1):text(p,slash);
+    if(!utf8(data(dir.heap),dir.heap->size)){release(dir);return failedKind(List);}
+    long fd=sys(2,long(data(dir.heap)),0200000|02000000,0);
+    if(fd<0){release(dir);return failedKind(List);}
+    V out=scalar(0,List);out.heap=block(sizeof(Entry)*8);out.heap->size=0;
+    bool ok=true;
+    char buf[4096];
+    while(ok){
+        long r=sys(217,fd,long(buf),sizeof buf);
+        if(r==-4) continue;
+        if(r<0){ok=false;break;}
+        if(r==0) break;
+        U off=0,limit=U(r);
+        while(off<limit){
+            if(off+19>limit){ok=false;break;}
+            U reclen=U((unsigned char)buf[off+16])|(U((unsigned char)buf[off+17])<<8);
+            if(reclen<19||off+reclen>limit){ok=false;break;}
+            const char* name=buf+off+19;U nl=0;
+            while(off+19+nl<off+reclen&&name[nl]) ++nl;
+            if(!(nl==1&&name[0]=='.')&&!(nl==2&&name[0]=='.'&&name[1]=='.')){
+                if(!utf8(name,nl)){ok=false;break;}
+                if(globMatch(name,nl,pp,plen)){
+                    V full=scalar(0,String);full.heap=block(prelen+nl+1);full.heap->size=0;
+                    if(prelen) bufAppend(full,prefix,prelen);
+                    bufAppend(full,name,nl);
+                    listPush(out,full);
+                }
+            }
+            off+=reclen;
+        }
+    }
+    sys(3,fd);
+    release(dir);
+    if(!ok){release(out);return failedKind(List);}
+    Entry* es=entries(out.heap);U cnt=out.heap->size;
+    for(U i=1;i<cnt;i++){
+        Entry key=es[i];U j=i;
+        while(j>0&&textOrder(es[j-1].value,key.value)>0){es[j]=es[j-1];--j;}
+        es[j]=key;
+    }
+    return out;
+}
 OP(Builtin){
     V v{};
     int m=d->mode;
@@ -1432,6 +1858,80 @@ OP(Builtin){
     else if(m==TextPadEnd) v=textPad(f[d->a].heap,f[d->b],f,d,false);
     else if(m==TextWords) v=textWords(f[d->a].heap);
     else if(m==FileWrite||m==FileAppend) v=writeFile(f[d->a].heap,f[d->b].heap,m==FileAppend);
+    else if(m==MathFloor||m==MathCeil||m==MathRound||m==MathTrunc){
+        double x=real(f[d->a]);
+        double r=m==MathFloor?realmath::floor(x):m==MathCeil?realmath::ceil(x):
+                 m==MathRound?realmath::round(x):realmath::trunc(x);
+        v=floating(r,d);
+    }
+    else if(m==MathSqrt){
+        double x=real(f[d->a]);
+        v=x<0?failedKind(Float):floating(realmath::sqrt(x),d);
+    }
+    else if(m==MathPow){
+        double x=real(f[d->a]),y=real(f[d->b]);
+        if((x<0&&realmath::trunc(y)!=y)||(x==0&&y<0)) v=failedKind(Float);
+        else{
+            double r=realmath::pow(x,y);
+            v=__builtin_isfinite(r)?scalar(__builtin_bit_cast(U,r),Float):failedKind(Float);
+        }
+    }
+    else if(m==MathClamp){
+        V a=f[d->a],lo=f[d->b],hi=f[d->c];
+        if(a.kind==Float){
+            if(real(lo)>real(hi)) error(d,"R304","Rentang clamp tidak sah");
+            double x=real(a);
+            if(x<real(lo)) x=real(lo);
+            if(x>real(hi)) x=real(hi);
+            v=scalar(__builtin_bit_cast(U,x),Float);
+        }else{
+            I x=integer(a),l=integer(lo),h=integer(hi);
+            if(l>h) error(d,"R304","Rentang clamp tidak sah");
+            if(x<l) x=l;
+            if(x>h) x=h;
+            v=scalar(U(x));
+        }
+    }
+    else if(m==TimeNowSeconds){
+        long ts[2]={0,0};
+        if(sys(228,0,long(ts))<0||ts[0]<0||U(ts[0])>=(U(1)<<63)) error(d,"R302","Waktu gagal");
+        v=scalar(U(ts[0]));
+    }
+    else if(m==TimeSleep){
+        U ms=f[d->a].bits;
+        long ts[2]={long(ms/1000),long((ms%1000)*1000000)};
+        while(sys(35,long(ts),0)==-4){}
+        v=scalar(0,Unit);
+    }
+    else if(m==TimeIso) v=timeIso(f[d->a]);
+    else if(m==TimeParseIso) v=timeParseIso(f[d->a].heap);
+    else if(m==TextTrimStart) v=trimSide(f[d->a].heap,true,false);
+    else if(m==TextTrimEnd) v=trimSide(f[d->a].heap,false,true);
+    else if(m==TextReplaceFirst) v=replaceOnce(f[d->a].heap,f[d->b].heap,f[d->c].heap,d);
+    else if(m==TextReplaceAll) v=replaceText(f[d->a].heap,f[d->b].heap,f[d->c].heap,d);
+    else if(m==TextNormalize) v=normalizeText(f[d->a].heap);
+    else if(m==TextCompare) v=compareText(f[d->a].heap,f[d->b].heap);
+    else if(m==TextEqualsIgnoreCase) v=equalsIgnoreCaseText(f[d->a].heap,f[d->b].heap);
+    else if(m==TextSplitLines) v=textLines(f[d->a].heap);
+    else if(m==ListMin||m==ListMax) v=listMinMax(f[d->a].heap,m==ListMax);
+    else if(m==ListInsert) v=listInsert(f[d->a].heap,f[d->b],f[d->c]);
+    else if(m==ListRemoveAt) v=listRemoveAt(f[d->a].heap,f[d->b]);
+    else if(m==ListChunk) v=listChunk(f[d->a].heap,f[d->b]);
+    else if(m==ListSortFloat||m==ListSortFloatDesc||m==ListSortIntDesc||m==ListSortStringDesc)
+        v=listSortTyped(f[d->a].heap,m==ListSortFloat||m==ListSortFloatDesc,
+                        m==ListSortStringDesc,m==ListSortFloatDesc||m==ListSortIntDesc||
+                        m==ListSortStringDesc);
+    else if(m==ListBinarySearch) v=listBinarySearch(f[d->a].heap,f[d->b]);
+    else if(m==OsArgs) v=osArgs();
+    else if(m==OsSetEnv) v=setEnvNative(f[d->a].heap,f[d->b].heap);
+    else if(m==OsUnsetEnv) v=unsetEnvNative(f[d->a].heap);
+    else if(m==OsChdir) v=chdirNative(f[d->a].heap);
+    else if(m==RandomSeed){ST()->rng=f[d->a].bits;v=scalar(1,Bool);}
+    else if(m==RandomBool) v=scalar((rngNext()>>63)!=0,Bool);
+    else if(m==RandomInt) v=randomInt(f[d->a],f[d->b]);
+    else if(m==RandomFloat) v=randomFloat(d);
+    else if(m==FileWalk) v=fileWalk(f[d->a].heap);
+    else if(m==FileGlob) v=fileGlob(f[d->a].heap);
     else{
         V a=f[d->a];
         if(m==Length){
@@ -1444,10 +1944,17 @@ OP(Builtin){
             long fd=len(path)==a.heap->size?sys(2,long(path)):-1;
             v=fd<0?failure():input(fd,false);
             if(fd>=0) sys(3,fd);
-        }else if(m==Abs) v=checked(integer(a)<0?-integer(a):integer(a),I64,d);
-        else if(m==Min||m==Max){
+        }else if(m==Abs){
+            if(a.kind==Float){
+                double x=real(a);
+                v=scalar(__builtin_bit_cast(U,x<0?-x:x),Float);
+            }else v=checked(integer(a)<0?-integer(a):integer(a),I64,d);
+        }else if(m==Min||m==Max){
             V b=f[d->b];
-            v=(m==Min?integer(a)<integer(b):integer(a)>integer(b))?a:b;
+            if(a.kind==Float){
+                double x=real(a),y=real(b);
+                v=(m==Min?x<y:x>y)?scalar(a.bits,Float):scalar(b.bits,Float);
+            }else v=(m==Min?integer(a)<integer(b):integer(a)>integer(b))?a:b;
         }else if(m==ToString) v=format(a);
         else if(m==TextTrim) v=trimText(a.heap);
         else if(m==TextUpper) v=caseText(a.heap,true);
