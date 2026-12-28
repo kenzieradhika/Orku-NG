@@ -77,9 +77,16 @@ struct X64 {
         size_t ro=(image.size()+4095)&~size_t(4095);
         image.resize(ro);
         image.insert(image.end(),source.begin(),source.end());bytes({0});
+        map<string,size_t> paths{{source,ro}};
         for(auto& [at,ins]:constants){
             Args x=ins.x;
-            x.path=reinterpret_cast<const char*>(base+ro);
+            const auto& path=ins.source.empty()?source:ins.source;
+            auto [it,fresh]=paths.emplace(path,image.size());
+            if(fresh){
+                image.insert(image.end(),path.begin(),path.end());
+                bytes({0});
+            }
+            x.path=reinterpret_cast<const char*>(base+it->second);
             if(ins.op==Text){
                 x.imm=base+image.size();
                 image.insert(image.end(),ins.text.begin(),ins.text.end());

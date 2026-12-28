@@ -1,5 +1,6 @@
 // Freestanding Linux x86-64 runtime. No headers from the host language runtime.
 #include "native_api.hpp"
+#include "text_ops.hpp"
 using U=unsigned long;
 using I=__int128;
 using UI=unsigned __int128;
@@ -74,12 +75,19 @@ static V text(const char* s,U n){
     v.heap->size=n;return v;
 }
 static V failure(){V v{};v.failed=1;return v;}
-struct Frame {V* caller;U count,depth,dest;};
+// Keep one cleared small activation per live caller for repeated calls.
+struct Frame {V* caller;U count,depth,dest; Frame* spare;};
+static U frameBytes(U count){return sizeof(Frame)+sizeof(V)*count;}
 extern "C" V* rtEnter(V* f,D* d){
-    auto frame=(Frame*)allocate(sizeof(Frame)+sizeof(V)*d->imm);
+    Frame* frame=nullptr;
+    if(f){
+        auto& spare=((Frame*)f)[-1].spare;
+        if(spare&&spare->count==d->imm){frame=spare;spare=nullptr;}
+    }
+    if(!frame) frame=(Frame*)allocate(frameBytes(d->imm));
     U depth=f?((Frame*)f)[-1].depth+1:0;
     if(depth>192) error(d,"E010","Struktur terlalu dalam");
-    *frame={f,d->imm,depth,U(d->dst)};
+    *frame={f,d->imm,depth,U(d->dst),nullptr};
     auto slots=(V*)(frame+1);
     for(int i=0;i<d->b;i++) copy(slots[i],f[d->a+i]);
     return slots;
@@ -89,8 +97,11 @@ extern "C" V* rtLeave(V* f,D* d){
     V* caller=frame->caller;
     if(!caller) quit(0);
     if(d->a>=0) copy(caller[frame->dest],f[d->a]);
-    for(U i=0;i<frame->count;i++) release(f[i]);
-    sys(11,long(frame),sizeof(Frame)+frame->count*sizeof(V));
+    if(frame->spare) sys(11,long(frame->spare),frameBytes(frame->spare->count));
+    for(U i=0;i<frame->count;i++){release(f[i]);f[i]=V{};}
+    auto& spare=((Frame*)caller)[-1].spare;
+    if(!spare&&frameBytes(frame->count)<=4096) spare=frame;
+    else sys(11,long(frame),frameBytes(frame->count));
     return caller;
 }
 OP(Literal){replace(f[d->dst],scalar(d->imm,d->mode));}
@@ -285,8 +296,28 @@ static V parse(Block* b){
     return scalar(neg?-n:n);
 }
 OP(Builtin){
+    if(d->mode==Now){
+        long ts[2]{};
+        if(sys(228,0,long(ts))<0) error(d,"R306","Jam sistem tidak tersedia");
+        replace(f[d->dst],scalar(ts[0]*1000+ts[1]/1000000));
+        return;
+    }
     V a=f[d->a],v{};
-    if(d->mode==Length){
+    if(d->mode==ByteLen) v=scalar(a.heap->size);
+    else if(d->mode==ByteAt){
+        U index=f[d->b].bits;
+        v=scalar(index<a.heap->size?Byte(data(a.heap)[index]):U(-1));
+    }else if(d->mode==Trim||d->mode==Quote){
+        auto s=data(a.heap);
+        bool quote=d->mode==Quote;
+        U n=textops::transform(s,a.heap->size,quote,nullptr);
+        v=scalar(0,String);
+        v.heap=block(n+1);
+        v.heap->size=textops::transform(s,a.heap->size,quote,data(v.heap));
+    }else if(d->mode==Exists){
+        auto path=data(a.heap);
+        v=scalar(len(path)==a.heap->size&&sys(21,long(path),0)==0,Bool);
+    }else if(d->mode==Length){
         U n=a.heap->size;
         if(a.kind==String) for(U i=0;i<a.heap->size;i++) n-=(data(a.heap)[i]&192)==128;
         v=scalar(n);

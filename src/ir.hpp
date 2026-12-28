@@ -10,6 +10,7 @@ struct Ins {
     Args x;
     int target;
     string text;
+    string source{};
 };
 struct Function {
     int slots=0;
@@ -50,7 +51,7 @@ struct Lower {
     int label(){return ++labels;}
     int emit(Op op,Token t={},int dst=-1,int a=-1,int b=-1,int mode=0,
              unsigned long imm=0,int target=0,string text={}){
-        fn.code.push_back({op,{dst,a,b,mode,imm,nullptr,t.line,t.col},target,move(text)});
+        fn.code.push_back({op,{dst,a,b,mode,imm,nullptr,t.line,t.col},target,move(text),t.source});
         return dst;
     }
     void jump(Op op,int target,int value=-1){emit(op,{},-1,value,-1,0,0,target);}
@@ -104,6 +105,8 @@ struct Lower {
         }
         if(op=="id") return locals.at(s);
         if(op=="ask") return emit(Read,t,slot(),stringLit(a[0].t));
+        if(engine.variant(a))
+            return emit(Literal,t,slot(),-1,-1,I64,engine.enums.at(a[0].t.s).at(s));
         if(op=="field"||op=="index") return access(a,false);
         if(op=="unary"){
             if(s=="-"&&a[0].op=="lit"&&digit(a[0].t.s[0])) return literal(a[0].t,type(a),true);
@@ -143,8 +146,10 @@ struct Lower {
                 return emit(Call,t,slot(),first,args.size(),0,0,ids.at(sig));
             }
             static const map<string,int> lib={{"len",Length},{"int",ParseInt},{"file.read",ReadFile},
+                {"string.byteAt",ByteAt},{"string.byteLen",ByteLen},
+                {"string.trim",Trim},{"json.quote",Quote},{"file.exists",Exists},{"time.nowMillis",Now},
                 {"math.abs",Abs},{"math.min",Min},{"math.max",Max}};
-            return emit(Builtin,t,slot(),args.at(0),args.size()>1?args[1]:-1,lib.at(name));
+            return emit(Builtin,t,slot(),args.empty()?-1:args[0],args.size()>1?args[1]:-1,lib.at(name));
         }
         throw runtime_error("IR expression "+op);
     }
@@ -153,7 +158,7 @@ struct Lower {
     }
     void stmt(const Node& a){
         auto t=a.t;auto op=a.op;
-        if(op=="fn"||op=="type"||op=="use") return;
+        if(op=="enum"||op=="fn"||op=="type"||op=="use") return;
         if(op=="block"||op=="root"){
             for(auto& x:a.kids) stmt(x);
         }else if(op=="var"||op=="const"||op=="set"){

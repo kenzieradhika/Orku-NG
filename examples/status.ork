@@ -1,0 +1,10 @@
+enum Status { Draft, Published }
+
+visible(s: Status): Bool -> s == Status.Published
+
+status := Status.Draft
+check status {
+    Status.Draft => out "Draf"
+    _ => out "Terbit"
+}
+out visible(Status.Published)

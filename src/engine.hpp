@@ -1,4 +1,6 @@
 #pragma once
+#include "text_ops.hpp"
+#include <unistd.h>
 #include "value.hpp"
 
 struct Binding { Value val; bool fixed=false,constant=false; };
@@ -9,6 +11,15 @@ struct Exit {int status;};
 
 struct Engine {
     map<string,const Node*> functions,records;
+    map<string,map<string,int>> enums;
+    bool variant(const Node& a) const {
+        return a.op=="field"&&a[0].op=="id"&&enums.count(a[0].t.s);
+    }
+    Value operation(Token t,const Value& l,const Value& r){
+        if(!enums.count(l.type)) return binary(t,l,r,checking);
+        require(l.type==r.type&&(t.s=="=="||t.s=="!="),t,"Perbandingan enum tidak sah");
+        return {"Bool",t.s=="=="?l.n==r.n:l.n!=r.n};
+    }
     set<string> modules,active,called;
     map<vector<string>,string> signatures;
     // Inferred types are kept separately for each specialization.
@@ -21,12 +32,12 @@ struct Engine {
     void validType(string ty,Token t,bool unit=false){
         if(ty.empty()) return;
         if(isList(ty)){validType(inner(ty),t);return;}
-        require((primitives.count(ty)&&(unit||ty!="Unit"))||integers.count(ty)||records.count(ty),t,"Tipe tidak dikenal "+ty);
+        require((primitives.count(ty)&&(unit||ty!="Unit"))||integers.count(ty)||records.count(ty)||enums.count(ty),t,"Tipe tidak dikenal "+ty);
     }
     void bind(Env& env,Token t,Value v,bool fixed=false,bool isConst=false){
         string s=t.s;
         if(!isConst&&isupper(s[0])) fail(t,"E010","Nama nilai harus dimulai huruf kecil atau _");
-        if(env.count(s)||functions.count(s)||records.count(s)||modules.count(s)||s=="len"||s=="int"||
+        if(env.count(s)||functions.count(s)||records.count(s)||enums.count(s)||modules.count(s)||s=="len"||s=="int"||
            integers.count(canonical(s))||primitives.count(canonical(s))) fail(t,"E102","Nama sudah dipakai "+s);
         require(v.type!="Unit",t);
         env.emplace(s,Binding{move(v),fixed,isConst});
@@ -72,6 +83,34 @@ struct Engine {
         return {"String",0,r};
     }
     Value builtin(string name,Token t,const vector<Value>& args){
+        if(name=="string.byteLen"){
+            require(args.size()==1&&args[0].type=="String",t);
+            return {"Int",Wide(args[0].str.size())};
+        }
+        if(name=="string.byteAt"){
+            require(args.size()==2&&args[0].type=="String"&&args[1].type=="Int",t);
+            auto index=args[1].n;
+            const auto& s=args[0].str;
+            if(checking||index<0||index>=Wide(s.size())) return {"Int",-1};
+            return {"Int",static_cast<unsigned char>(s[size_t(index)])};
+        }
+        if(name=="time.nowMillis"){
+            require(args.empty(),t);
+            if(checking) return {"Int"};
+            return {"Int",chrono::duration_cast<chrono::milliseconds>(
+                chrono::system_clock::now().time_since_epoch()).count()};
+        }
+        if(name=="string.trim"||name=="json.quote"||name=="file.exists"){
+            require(args.size()==1&&args[0].type=="String",t);
+            const auto& s=args[0].str;
+            if(name=="file.exists")
+                return {"Bool",!checking&&s.find('\0')==string::npos&&access(s.c_str(),F_OK)==0};
+            if(checking) return {"String"};
+            bool quote=name=="json.quote";
+            string result(textops::transform(s.data(),s.size(),quote,nullptr),'\0');
+            textops::transform(s.data(),s.size(),quote,result.data());
+            return {"String",0,move(result)};
+        }
         if(name!="math.min"&&name!="math.max"&&name!="math.abs"&&name!="file.read"&&name!="len"&&name!="int")
             fail(t,"E101","Fungsi tidak ditemukan "+name);
         require(!args.empty(),t);
@@ -218,7 +257,7 @@ struct Engine {
             if(!checking&&((s=="and"&&!l.n)||(s=="or"&&l.n))) return l;
             auto r=eval(a[1],env,l.type);
             if(a[0].op=="lit"&&l.type=="Int"&&integers.count(r.type)&&r.type!="Int") l=numeric(a[0].t,r.type);
-            return binary(t,l,r,checking);
+            return operation(t,l,r);
         }
         if(op=="list"){
             string ty=isList(expected)?inner(expected):"";
@@ -246,6 +285,12 @@ struct Engine {
             }
             require(v.fields.size()==fs.size(),t,"Field belum lengkap");
             return v;
+        }
+        if(variant(a)){
+            auto& ty=a[0].t.s;
+            auto& members=enums.at(ty);
+            if(!members.count(s)) fail(t,"E101","Varian tidak dikenal "+s);
+            return {ty,members.at(s)};
         }
         if(op=="field") return field(eval(a[0],env),t);
         if(op=="index"){
@@ -304,7 +349,7 @@ struct Engine {
             for(auto& x:a.kids) closed=exec(x,env)||closed;
             return closed;
         }
-        if(op=="type"||op=="fn"||op=="use") return false;
+        if(op=="enum"||op=="type"||op=="fn"||op=="use") return false;
         if(op=="var"||op=="const"||op=="set"){
             Value tmp;
             auto ptr=op=="set"?&target(a[0],env,tmp):nullptr;
@@ -371,14 +416,14 @@ struct Engine {
             for(size_t i=1;i+1<a.kids.size();i++){
                 auto& arm=a[i];
                 auto& p=arm[0];
-                require(p.op=="lit"||(p.op=="id"&&lookup(env,p.t).constant)||
+                require(variant(p)||p.op=="lit"||(p.op=="id"&&lookup(env,p.t).constant)||
                         (p.op=="unary"&&p.t.s=="-"&&p[0].op=="lit"),p.t);
                 if(p.op=="lit"&&p.t.s[0]=='"'){
                     for(size_t k=0;k<p.t.s.size();++k) if(p.t.s[k]=='{'){
                         if(p.t.s[++k]!='{') fail(p.t,"E010","Pola tidak boleh diinterpolasi");
                     }
                 }
-                auto match=binary(arm.t,v,eval(p,env,v.type),checking);
+                auto match=operation(arm.t,v,eval(p,env,v.type));
                 if(checking) closed=scoped(arm[1],env)&&closed;
                 else if(match.n) return scoped(arm[1],env);
             }
@@ -432,17 +477,22 @@ struct Engine {
         set<string> names={"len","int","i64","f64"};
         int phase=0;
         for(auto& a:root.kids){
-            int next=a.op=="use"?0:(a.op=="fn"||a.op=="type")?1:2;
+            int next=a.op=="use"?0:(a.op=="fn"||a.op=="enum"||a.op=="type")?1:2;
             if(next<phase) fail(a.t,"E010","Urutan deklarasi salah");
             phase=next;
             if(next==2) continue;
             auto s=a.t.s;
             if(!names.insert(s).second||integers.count(s)||primitives.count(s)) fail(a.t,"E102","Nama duplikat");
             if(a.op=="use"){
-                if(s!="file"&&s!="math") fail(a.t,"E101","Modul tidak ditemukan");
+                if(s!="file"&&s!="math"&&s!="string"&&s!="json"&&s!="time") fail(a.t,"E101","Modul tidak ditemukan");
                 modules.insert(s);
             }else if(a.op=="type") records[s]=&a;
-            else {
+            else if(a.op=="enum"){
+                auto& members=enums[s];
+                for(auto& member:a.kids)
+                    if(!members.emplace(member.t.s,int(members.size())).second)
+                        fail(member.t,"E102","Varian duplikat");
+            }else {
                 if(isupper(s[0])) fail(a.t,"E010","Nama fungsi harus dimulai huruf kecil atau _");
                 functions[s]=&a;
             }

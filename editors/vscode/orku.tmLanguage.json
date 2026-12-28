@@ -1,0 +1,12 @@
+{
+  "scopeName": "source.orku",
+  "patterns": [
+    { "name": "comment.line.double-slash.orku", "match": "//.*$" },
+    { "name": "string.quoted.double.orku", "begin": "\"", "end": "\"",
+      "patterns": [{ "name": "constant.character.escape.orku", "match": "\\\\." }] },
+    { "name": "keyword.control.orku", "match": "\\b(use|type|enum|out|ask|give|when|otherwise|check|times|each|loop|wait|stop|break|next|else|and|or|not)\\b" },
+    { "name": "constant.language.orku", "match": "\\b(true|false)\\b" },
+    { "name": "constant.numeric.orku", "match": "\\b[0-9]+(\\.[0-9]+)?(ms|s)?\\b" },
+    { "name": "entity.name.type.orku", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" }
+  ]
+}

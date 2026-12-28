@@ -16,6 +16,7 @@ using namespace std;
 struct Token {
     string s;
     int line=1, col=1;
+    string source{};
 };
 struct Error { Token at; string code, message; };
 [[noreturn]] void fail(Token t,string code,string msg) { throw Error{t,code,msg}; }
@@ -205,7 +206,19 @@ struct Parser {
         Depth guard(depth,peek());
         Token t=peek();string s=t.s;
         Node a(s,t);
-        if(root&&eat("use")) return Node("use",name());
+        if(root&&eat("use")){
+            if(peek().s.starts_with("\"")) return Node("include",take());
+            return Node("use",name());
+        }
+        if(root&&s=="enum"&&peek(2).s=="{"){
+            take();a.t=name();
+            if(!isupper(a.t.s[0])) fail(a.t,"E010","Nama enum harus dimulai huruf besar");
+            need("{");
+            do { a.kids.emplace_back("variant",name()); }
+            while(eat(",")||eat("\n"));
+            need("}");
+            return a;
+        }
         if(root&&eat("type")){
             a.t=name();
             if(!isupper(a.t.s[0])) fail(a.t,"E010","Nama tipe harus dimulai huruf besar");

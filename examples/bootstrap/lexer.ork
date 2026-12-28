@@ -1,0 +1,44 @@
+// Experimental scanner for identifiers, decimal integers, := and +.
+use string
+
+digit(c: Int): Bool -> c >= 48 and c <= 57
+letter(c: Int): Bool -> (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95
+
+scan(source: String): Unit -> {
+    i := 0
+    loop {
+        c := string.byteAt(source, i)
+        when c == -1 { break }
+        i = i + 1
+        when c == 32 or c == 9 or c == 10 or c == 13 { next }
+        when letter(c) {
+            loop {
+                b := string.byteAt(source, i)
+                when not letter(b) and not digit(b) { break }
+                i = i + 1
+            }
+            out "IDENT"
+            next
+        }
+        when digit(c) {
+            loop {
+                when not digit(string.byteAt(source, i)) { break }
+                i = i + 1
+            }
+            out "INT"
+            next
+        }
+        when c == 58 and string.byteAt(source, i) == 61 {
+            i = i + 1
+            out "DECLARE"
+            next
+        }
+        when c == 43 {
+            out "PLUS"
+            next
+        }
+        out "UNKNOWN"
+        stop 1
+    }
+    out "EOF"
+}

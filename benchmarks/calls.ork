@@ -1,0 +1,6 @@
+inc(x: Int): Int -> x + 1
+value := 0
+10000 times {
+    value = inc(value)
+}
+out value

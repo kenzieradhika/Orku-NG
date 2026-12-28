@@ -21,6 +21,16 @@ Gratis ongkir
 Total Rp20000
 ```
 
+## Eksperimen setelah alpha.3
+
+Baca [panduan proyek](docs/projects.md) untuk impor lokal, enum, REPL, pengujian, pemformatan, profil, dan ekstensi VS Code. Contoh yang bisa dicoba setelah menjalankan `make`:
+
+```sh
+./orku run examples/status.ork
+./orku run examples/bootstrap/main.ork
+./orku run benchmarks/calls.ork --profile
+```
+
 ## Mulai di Linux
 
 Target saat ini Linux x86-64. Jika sudah memiliki executable `orku`, langsung jalankan `./orku build main.ork`. CLI statis memuat backend dan runtime. Perintah build program tidak memerlukan g++, assembler, linker, PHP, Python, atau instalasi pustaka tambahan.
@@ -90,7 +100,7 @@ Contoh `out 2 + 3 * 4` dilipat menjadi literal 14 dan operasi Print. Uji `out 1 
 
 Emitter menautkan blok kode runtime Orku yang dibangun sekali saat bootstrap. Runtime ditulis dalam subset C++ freestanding tanpa pustaka standar, memakai instruksi syscall x86-64. Compiler CLI sendiri masih mengandung pustaka statis bootstrap. Repositori belum memiliki compiler yang ditulis seluruhnya dalam Orku. Alokasi mmap per blok, pemakaian slot sementara sampai akhir fungsi, dan representasi nilai berlabel masih perlu optimasi untuk beban besar.
 
-Target teruji Linux x86-64. Belum ada cross-compilation, REPL, konkurensi, modul pihak ketiga, atau backend GPU. Berkas Loom lama menggunakan ekstensi sama dan tidak kompatibel dengan bahasa baru.
+Target teruji Linux x86-64. Belum ada cross-compilation, konkurensi, modul pihak ketiga, atau backend GPU. Berkas Loom lama menggunakan ekstensi sama dan tidak kompatibel dengan bahasa baru.
 
 Implementasi alpha memiliki batas kedalaman evaluasi dan menyalin scope serta koleksi. Program rekursif dalam atau data besar dapat mencapai batas sumber daya. Kesesuaian penuh dengan draf, urutan pelaporan beberapa kesalahan, dan akurasi semua posisi diagnostik masih perlu diuji. Jalankan hanya program tepercaya. Baik interpreter maupun executable dapat mengakses berkas sesuai izin proses. Batas rekursi interpreter dan native dapat berbeda karena interpreter juga menghitung kedalaman ekspresi.
 
