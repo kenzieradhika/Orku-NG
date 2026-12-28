@@ -28,7 +28,7 @@ def compare(case):
                 Path(directory, name).write_text(content, encoding="utf-8")
         data = case.get("stdin", "").encode()
         ref = invoke(tmp, ORKU, "run", src.name, data=data)
-        build = invoke(tmp, ORKU, "build", src.name)
+        build = invoke(tmp, ORKU, "build", src.name, env={"PATH": ""})
         exe = Path(tmp, "main")
         if (case.get("diagnostic") or "").startswith("E"):
             assert build == ref and build[0] == 2 and not exe.exists(), (case["id"], build, ref)
@@ -56,7 +56,7 @@ def cli():
         source.write_text('out "new"')
         assert invoke(tmp, *args)[0] == 0
         assert invoke(tmp, dest) == (0, b'new\n', b'')
-        assert invoke(tmp, *args, env={"PATH": ""})[0] != 0
+        assert invoke(tmp, *args, env={"PATH": ""})[0] == 0
         assert invoke(tmp, dest) == (0, b'new\n', b'')
         source.write_text("out missing")
         assert invoke(tmp, *args)[0] == 2

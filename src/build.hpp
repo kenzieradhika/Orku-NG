@@ -1,15 +1,8 @@
 #pragma once
 #include "codegen.hpp"
 #include <filesystem>
-#include <sys/wait.h>
-#include <unistd.h>
-#include <cerrno>
+#include <cstdlib>
 namespace fs=std::filesystem;
-
-extern "C" {
-    extern const char _binary_src_native_api_hpp_start[], _binary_src_native_api_hpp_end[];
-    extern const char _binary_build_runtime_o_start[], _binary_build_runtime_o_end[];
-}
 
 struct Staging {
     fs::path path;
@@ -24,7 +17,7 @@ struct Staging {
     }
 };
 
-inline void buildNative(Engine& engine,const Node& root,fs::path source,fs::path dest){
+inline void buildNative(const Program& program,fs::path source,fs::path dest){
     if(dest.empty()){
         if(source.extension()!=".ork") throw runtime_error("Gunakan sumber .ork atau tentukan -o");
         dest=source;
@@ -46,37 +39,13 @@ inline void buildNative(Engine& engine,const Node& root,fs::path source,fs::path
             throw runtime_error("Target sudah ada. Pilih nama lain dengan -o");
     }
     Staging tmp(dest.parent_path());
-    auto cpp=tmp.path/"program.cpp", obj=tmp.path/"runtime.o", exe=tmp.path/"program";
-    {
-        ofstream out;
-        out.exceptions(ios::badbit|ios::failbit);
-        out.open(cpp,ios::binary);
-        out.write(_binary_src_native_api_hpp_start,
-                  _binary_src_native_api_hpp_end-_binary_src_native_api_hpp_start);
-        Codegen{engine,out,""}.generate(root,source.string());
-        out.close();
-        out.open(obj,ios::binary);
-        out.write(_binary_build_runtime_o_start,
-                  _binary_build_runtime_o_end-_binary_build_runtime_o_start);
-        out.close();
-    }
-    // Separate argv entries keep filenames out of shell syntax.
-    pid_t pid=fork();
-    if(pid<0) throw runtime_error("fork gagal");
-    if(pid==0){
-        execlp("g++","g++","-std=c++20","-O2","-static","-s","-Wl,--gc-sections",
-               cpp.c_str(),obj.c_str(),"-o",exe.c_str(),(char*)nullptr);
-        _exit(127);
-    }
-    int status=0;
-    while(waitpid(pid,&status,0)<0) if(errno!=EINTR) throw runtime_error("waitpid gagal");
-    if(!WIFEXITED(status)||WEXITSTATUS(status)!=0)
-        throw runtime_error("Kompilasi gagal. Periksa g++ dan library statis Linux");
-    // An ELF loader ignores the trailer. Use it to distinguish prior Orku
-    // outputs from unrelated binaries when rebuilding the same target.
-    ofstream trailer(exe,ios::binary|ios::app);
-    trailer.exceptions(ios::badbit|ios::failbit);
-    trailer<<marker;
-    trailer.close();
+    auto exe=tmp.path/"program";
+    ofstream output;
+    output.exceptions(ios::badbit|ios::failbit);
+    output.open(exe,ios::binary);
+    X64{}.generate(program,source.string(),output);
+    output<<marker;
+    output.close();
+    fs::permissions(exe,fs::perms::owner_exec,fs::perm_options::add);
     fs::rename(exe,dest);
 }

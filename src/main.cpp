@@ -2,12 +2,13 @@
 
 int main(int argc,char** argv){
     if(argc==2&&string(argv[1])=="--version"){
-        cout<<"orku 0.1.0-alpha.2\n";return 0;
+        cout<<"orku 0.1.0-alpha.3\n";return 0;
     }
+    bool dump=argc==3&&string(argv[1])=="ir";
     bool build=argc>=3&&string(argv[1])=="build";
-    if(!(build&&(argc==3||(argc==5&&string(argv[3])=="-o"&&argv[4][0])))&&
+    if(!dump&&!(build&&(argc==3||(argc==5&&string(argv[3])=="-o"&&argv[4][0])))&&
        !(argc==3&&(string(argv[1])=="run"||string(argv[1])=="check"))){
-        cerr<<"Usage: orku (run|check) main.ork\n       orku build main.ork [-o target]\n";return 2;
+        cerr<<"Usage: orku (run|check|ir) main.ork\n       orku build main.ork [-o target]\n";return 2;
     }
     try{
         ifstream input(argv[2],ios::binary);
@@ -16,8 +17,11 @@ int main(int argc,char** argv){
         auto root=Parser{lex(source)}.block(true);
         Engine engine;
         engine.check(root);
-        if(build){
-            buildNative(engine,root,argv[2],argc==5?argv[4]:"");
+        if(build||dump){
+            auto program=Lower(engine).lower(root);
+            optimize(program);
+            if(dump){dumpIR(program,cout);return 0;}
+            buildNative(program,argv[2],argc==5?argv[4]:"");
             return 0;
         }
         return string(argv[1])=="check"?0:engine.run(root);

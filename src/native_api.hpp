@@ -1,47 +1,28 @@
-// ABI shared by generated translation units and the precompiled runtime.
-using Count = __int128_t;
-struct Pos { int line, col; };
-struct Value;
-struct V {
-    Value* p;
-    V();
-    explicit V(Value);
-    V(const V&);
-    V& operator=(const V&);
-    ~V();
-    const char* type() const;
-    const char* elementType() const;
-    bool truth() const;
-    bool failed() const;
-    void append(const V&, Pos);
-    void push(const V&);
-    void put(const char*, const V&);
-    Count count(Pos) const;
-    V item(Count) const;
+#pragma once
+// Shared build-time ABI. Each operation has a fixed five-byte jump in the
+// runtime entry table. Branches and user calls are lowered by the emitter.
+#define ORKU_OPS(X) \
+ X(Enter) X(Leave) X(Literal) X(Text) X(Copy) X(Binary) X(Neg) X(Format) \
+ X(Collection) X(Put) X(Get) X(Address) X(Store) X(Read) X(Print) X(Stop) \
+ X(Wait) X(Builtin) X(Unhandled) X(Iter) X(Advance)
+#define ENUM(name) name,
+enum Op { ORKU_OPS(ENUM) Label, JumpTo, IfZero, IfOk, Call, Ret };
+#undef ENUM
+
+enum Kind { Unit, Bool, String, Float, Duration, List, Record, Range,
+            I8=8, I16=16, I32=32, I64=64, U8=108, U16=116, U32=132, U64=164 };
+enum Math { Add, Sub, Mul, Div, Rem, Equal, NotEqual, Less, LessEq, Greater, GreaterEq, Span };
+enum Library { Length, ParseInt, ReadFile, Abs, Min, Max };
+struct Args {
+    int dst, a, b, mode;
+    unsigned long imm;
+    const char* path;
+    int line, col;
 };
-struct Place {
-    Value* p;
-    Place field(const char*) const;
-    Place index(const V&, Pos) const;
-    const char* type() const;
-    V read() const;
-    void set(const V&) const;
+struct Cell {
+    unsigned long bits, end;
+    struct Block* heap;
+    Cell* ref;
+    int kind, failed;
 };
-struct Frame {
-    explicit Frame(Pos);
-    ~Frame();
-};
-V number(const char*, const char*, bool, Pos);
-V boolean(bool);
-V stringValue(const char*, unsigned long);
-V recordValue(const char*);
-V listValue(const char*);
-V unary(const char*, const V&, Pos);
-V binaryOp(const char*, const V&, const V&, Pos);
-V builtinCall(const char*, const V&, const V&, bool, Pos);
-V ask(const V&, Pos);
-void output(const V&, Pos);
-void stop(const V&, Pos);
-void waitFor(const V&);
-void unhandled(Pos);
-int launch(void(*)(), const char*);
+static_assert(sizeof(Cell)==40 && sizeof(Args)==40);

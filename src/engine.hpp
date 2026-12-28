@@ -11,6 +11,9 @@ struct Engine {
     map<string,const Node*> functions,records;
     set<string> modules,active,called;
     map<vector<string>,string> signatures;
+    // Inferred types are kept separately for each specialization.
+    vector<string> scopeKey;
+    map<vector<string>,map<const Node*,string>> inferred;
     bool checking=true,constant=false,inFunction=false;
     int loops=0,depth=0;
     string result;
@@ -143,6 +146,8 @@ struct Engine {
             }
             active.insert(name);
         }
+        auto outerKey=scopeKey;
+        scopeKey=sig;
         loops=0;inFunction=true;
         Value v;
         auto& body=f.kids.back();
@@ -158,6 +163,7 @@ struct Engine {
             require(result.empty()||result==v.type,f.t);
             signatures[sig]=v.type;active.erase(name);
         }
+        scopeKey=outerKey;
         loops=outer;inFunction=was;result=old;
         return v;
     }
@@ -172,6 +178,11 @@ struct Engine {
         auto s=callee(a[0]);return s=="int"||s=="file.read";
     }
     Value eval(const Node& a,Env& env,string expected="",bool allowResult=false){
+        auto value=evaluate(a,env,expected,allowResult);
+        if(checking) inferred[scopeKey][&a]=value.type;
+        return value;
+    }
+    Value evaluate(const Node& a,Env& env,string expected,bool allowResult){
         Depth guard(depth,a.t);
         auto t=a.t;auto s=t.s;auto op=a.op;
         if(op=="lit"){
