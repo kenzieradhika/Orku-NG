@@ -36,6 +36,7 @@ struct Lower {
     map<Signature,int> ids;
     map<string,int> fields,locals;
     vector<pair<int,int>> loops;
+    vector<size_t> protectedLoops;
     // Each variable name maps to a stable slot until the enclosing scope exits.
     Signature key;
     Function fn;
@@ -170,7 +171,36 @@ struct Lower {
     }
     void stmt(const Node& a){
         auto t=a.t;auto op=a.op;
-        if(op=="try"||op=="raise"||op=="together") fail(t,"E020",op+" hanya tersedia di interpreter");
+        if(op=="raise"){
+            emit(Raise,t,-1,expr(a[0]));
+            return;
+        }
+        if(op=="try"){
+            int handler=label(),end=label(),message=slot();
+            emit(BeginTry,t,message,-1,-1,0,0,handler);
+            protectedLoops.push_back(loops.size());
+            scoped(a[0]);
+            protectedLoops.pop_back();
+            emit(EndTry,t);
+            jump(JumpTo,end);
+            mark(handler);
+            locals[a[1].t.s]=message;
+            scoped(a[2]);
+            locals.erase(a[1].t.s);
+            mark(end);
+            return;
+        }
+        if(op=="together"){
+            for(auto& task:a.kids){
+                int parent=label();
+                emit(Spawn,task.t,-1,-1,-1,0,0,parent);
+                expr(task);
+                emit(TaskDone,task.t);
+                mark(parent);
+            }
+            emit(Join,t);
+            return;
+        }
         if(op=="fn"||op=="type"||op=="use") return;
         if(op=="block"||op=="root"){
             for(auto& x:a.kids) stmt(x);
@@ -205,6 +235,9 @@ struct Lower {
             }
             scoped(a.kids.back());mark(end);
         }else if(op=="break"||op=="next"){
+            // A jump out of a protected block commits its changes.
+            for(auto it=protectedLoops.rbegin();it!=protectedLoops.rend()&&*it==loops.size();++it)
+                emit(EndTry,t);
             jump(JumpTo,op=="break"?loops.back().second:loops.back().first);
         }else if(op=="loop"||op=="each"||op=="times"){
             int begin=label(),end=label();

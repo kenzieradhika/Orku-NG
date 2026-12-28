@@ -20,6 +20,7 @@ test: orku
 	python3 tests/repl.py
 	python3 tests/toolkit.py
 	python3 tests/core_types.py
+	python3 tests/runtime.py
 	python3 tests/bootstrap.py
 test-editor:
 	node tests/editor.js

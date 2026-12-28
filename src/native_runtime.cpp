@@ -37,11 +37,8 @@ static int decimal(char* p,U x){
 }
 static void logText(const char* s){writeAll(2,s,len(s));}
 static void logNum(U n){char b[32];writeAll(2,b,decimal(b,n));}
-[[noreturn]] static void error(D* d,const char* code,const char* msg,const char* suffix=""){
-    logText(code);logText("  ");logText(d->path);logText(":");logNum(d->line);
-    logText(":");logNum(d->col);logText("  ");logText(msg);logText(suffix);logText("\n");
-    quit(*code=='E'?2:1);
-}
+// The emitter keeps the active frame in r12 across primitive calls.
+register V* current asm("r12");
 
 // Each call frame owns its slots. Heap blocks are shared until mutation.
 // A borrowed address never escapes its assignment or owns the referenced slot.
@@ -75,12 +72,88 @@ static V text(const char* s,U n){
     v.heap->size=n;return v;
 }
 static V failure(){V v{};v.failed=1;return v;}
-struct Frame {V* caller;U count,depth,dest;};
+struct Handler {Handler* outer;U address,stack,dest;};
+struct Job {long pid,fd;};
+struct Group {Job jobs[16];U count;};
+struct Report {int line,col;char code[4];};
+struct Frame {V* caller;U count,depth,dest;Handler* handler;Group* group;long report;};
+static Frame* frameOf(V* f){return ((Frame*)f)-1;}
+static void dropHandler(V* f,bool rollback){
+    Frame* frame=frameOf(f);
+    Handler* h=frame->handler;
+    auto saved=(V*)(h+1);
+    for(U i=0;i<frame->count;i++){
+        if(rollback) replace(f[i],saved[i]);
+        else release(saved[i]);
+    }
+    frame->handler=h->outer;
+    sys(11,long(h),sizeof(Handler)+frame->count*sizeof(V));
+}
+static V* dropFrame(V* f){
+    Frame* frame=frameOf(f);
+    V* caller=frame->caller;
+    while(frame->handler) dropHandler(f,false);
+    for(U i=0;i<frame->count;i++) release(f[i]);
+    sys(11,long(frame),sizeof(Frame)+frame->count*sizeof(V));
+    return caller;
+}
+extern "C" void rtBeginTry(V* f,D* d,U address,U stack){
+    Frame* frame=frameOf(f);
+    auto h=(Handler*)allocate(sizeof(Handler)+frame->count*sizeof(V));
+    *h={frame->handler,address,stack,U(d->dst)};
+    frame->handler=h;
+    auto saved=(V*)(h+1);
+    for(U i=0;i<frame->count;i++) copy(saved[i],f[i]);
+}
+OP(EndTry){(void)d;dropHandler(f,false);}
+
+// Only generated Orku code is resumed. Its live state consists of the
+// frame slots and stack pointer. Runtime helpers never own C++ destructors.
+[[noreturn]] static void resume(V* f,V message){
+    while(!frameOf(f)->handler) f=dropFrame(f);
+    Handler saved=*frameOf(f)->handler;
+    dropHandler(f,true);
+    replace(f[saved.dest],message);
+    current=f;
+    asm volatile("mov %0,%%rsp; jmp *%1"::"r"(saved.stack),"r"(saved.address):"memory");
+    __builtin_unreachable();
+}
+[[noreturn]] static void error(D* d,const char* code,const char* msg,const char* suffix="",U size=~0UL,V owned={}){
+    if(size==~0UL) size=len(msg);
+    if(*code=='R'){
+        for(V* f=current;f;f=frameOf(f)->caller){
+            if(!frameOf(f)->handler) continue;
+            U tail=len(suffix);
+            V caught=scalar(0,String);
+            caught.heap=block(6+size+tail);
+            caught.heap->size=5+size+tail;
+            char* p=data(caught.heap);
+            bytes(p,code,4);p[4]=' ';bytes(p+5,msg,size);bytes(p+5+size,suffix,tail);
+            release(owned);
+            resume(current,caught);
+        }
+    }
+    // Child diagnostics are delivered by the parent after all joins.
+    if(current&&frameOf(current)->report>=0){
+        long fd=frameOf(current)->report;
+        Report r{d->line,d->col,{}};
+        bytes(r.code,code,4);
+        if(writeAll(fd,(char*)&r,sizeof r)&&writeAll(fd,msg,size)&&writeAll(fd,suffix,len(suffix))) quit(127);
+        quit(128);
+    }
+    logText(code);logText("  ");logText(d->path);logText(":");logNum(d->line);
+    logText(":");logNum(d->col);logText("  ");writeAll(2,msg,size);logText(suffix);logText("\n");
+    quit(*code=='E'?2:1);
+}
+OP(Raise){
+    Block* message=f[d->a].heap;
+    error(d,"R308",data(message),"",message->size);
+}
 extern "C" V* rtEnter(V* f,D* d){
     auto frame=(Frame*)allocate(sizeof(Frame)+sizeof(V)*d->imm);
     U depth=f?((Frame*)f)[-1].depth+1:0;
     if(depth>192) error(d,"E010","Struktur terlalu dalam");
-    *frame={f,d->imm,depth,U(d->dst)};
+    *frame={f,d->imm,depth,U(d->dst),nullptr,nullptr,f?frameOf(f)->report:-1};
     auto slots=(V*)(frame+1);
     for(int i=0;i<d->b;i++) copy(slots[i],f[d->a+i]);
     return slots;
@@ -90,9 +163,7 @@ extern "C" V* rtLeave(V* f,D* d){
     V* caller=frame->caller;
     if(!caller) quit(0);
     if(d->a>=0) copy(caller[frame->dest],f[d->a]);
-    for(U i=0;i<frame->count;i++) release(f[i]);
-    sys(11,long(frame),sizeof(Frame)+frame->count*sizeof(V));
-    return caller;
+    return dropFrame(f);
 }
 OP(Literal){replace(f[d->dst],scalar(d->imm,d->mode));}
 OP(Text){replace(f[d->dst],text((const char*)d->imm,d->a));}
@@ -227,9 +298,18 @@ static V format(V v){
 OP(Format){replace(f[d->dst],format(f[d->a]));}
 OP(Print){
     V v=format(f[d->a]);
-    if(!writeAll(1,data(v.heap),v.heap->size)||!writeAll(1,"\n",1))
-        error(d,"R305","Output gagal");
+    // Keep a short output line in one write even across forked tasks.
+    auto b=v.heap;
+    bool ok;
+    if(b->capacity>b->size){
+        auto p=data(b);
+        char saved=p[b->size];
+        p[b->size]='\n';
+        ok=writeAll(1,p,b->size+1);
+        p[b->size]=saved;
+    }else ok=writeAll(1,data(b),b->size)&&writeAll(1,"\n",1);
     release(v);
+    if(!ok) error(d,"R305","Output gagal");
 }
 static bool utf8(const char* s,U size){
     for(U i=0;i<size;){
@@ -266,6 +346,7 @@ static V input(long fd,bool line){
     return value;
 }
 OP(Read){
+    if(frameOf(f)->report>=0) error(d,"R309","ask tidak tersedia dalam tugas");
     auto b=f[d->a].heap;
     if(!writeAll(1,data(b),b->size)) error(d,"R305","Output gagal");
     V x=input(0,true);
@@ -359,4 +440,64 @@ OP(Wait){
     U ms=f[d->a].bits;
     long ts[2]={long(ms/1000),long((ms%1000)*1000000)};
     while(sys(35,long(ts),long(ts))==-4){}
+}
+
+// Linux fork supplies an isolated copy-on-write snapshot of all Orku values.
+// Each job has a private anonymous file, so even a long error cannot block
+// a writer while the parent waits for a different job.
+extern "C" long rtSpawn(V* f,D* d){
+    Frame* frame=frameOf(f);
+    if(frame->report>=0) error(d,"R309","together bertingkat tidak didukung");
+    if(!frame->group) frame->group=(Group*)allocate(sizeof(Group));
+    Group* group=frame->group;
+    long fd=sys(319,long("orku-task"),1); // memfd_create, CLOEXEC
+    long pid=fd<0?-1:sys(57);
+    if(pid==0){
+        for(U i=0;i<group->count;i++) if(group->jobs[i].fd>=0) sys(3,group->jobs[i].fd);
+        // The outer try belongs to the parent. The task can set its own handlers.
+        for(V* cur=f;cur;cur=frameOf(cur)->caller) frameOf(cur)->handler=nullptr;
+        frame->report=fd;
+        frame->group=nullptr;
+        return 1;
+    }
+    group->jobs[group->count++]={pid,fd};
+    return 0;
+}
+OP(TaskDone){(void)f;(void)d;quit(126);}
+OP(Join){
+    Frame* frame=frameOf(f);
+    Group* group=frame->group;
+    int first=126;
+    long report=-1;
+    for(U i=0;i<group->count;i++){
+        auto job=group->jobs[i];
+        int status=0;
+        long result=-1;
+        if(job.pid>0){
+            do{result=sys(61,job.pid,long(&status));}while(result==-4); // wait4
+        }
+        int code=result<=0||(status&127)?128:(status>>8)&255;
+        if(first==126&&code!=126){
+            first=code;
+            if(code==127){report=job.fd;continue;}
+        }
+        if(job.fd>=0) sys(3,job.fd);
+    }
+    frame->group=nullptr;
+    sys(11,long(group),sizeof(Group));
+    if(first==126) return;
+    if(first<=125) quit(first); // explicit stop, including stop 0
+    if(report>=0){
+        Report header{};
+        bool readHeader=sys(8,report,0,0)==0&&sys(0,report,long(&header),sizeof header)==sizeof header;
+        V message=readHeader?input(report,false):failure();
+        sys(3,report);
+        if(!message.failed){
+            Args origin=*d;
+            origin.line=header.line;origin.col=header.col;
+            char code[5]={};bytes(code,header.code,4);
+            error(&origin,code,data(message.heap),"",message.heap->size,message);
+        }
+    }
+    error(d,"R309","Tugas tidak dapat diselesaikan");
 }

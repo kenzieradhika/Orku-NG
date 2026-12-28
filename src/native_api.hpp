@@ -4,7 +4,7 @@
 #define ORKU_OPS(X) \
  X(Enter) X(Leave) X(Literal) X(Text) X(Copy) X(Binary) X(Neg) X(Format) \
  X(Collection) X(Put) X(Get) X(Address) X(Store) X(Read) X(Print) X(Stop) \
- X(Wait) X(Builtin) X(Unhandled) X(Iter) X(Advance)
+ X(Wait) X(Builtin) X(Unhandled) X(Iter) X(Advance) X(BeginTry) X(EndTry) X(Raise) X(Spawn) X(TaskDone) X(Join)
 #define ENUM(name) name,
 enum Op { ORKU_OPS(ENUM) Label, JumpTo, IfZero, IfOk, Call, Ret };
 #undef ENUM

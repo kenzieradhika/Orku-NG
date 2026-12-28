@@ -7,12 +7,16 @@ Compiler utama masih menggunakan C++20 di Linux x86-64. Seed baru dapat menerjem
 | Tahap | Bukti yang tersedia | Pekerjaan yang tersisa |
 |---|---|---|
 | alpha.5 | Sistem tipe awal, pola enum, metode melalui fungsi, optimasi frame, tes paritas | Perluas pengujian generik, pola dan kompatibilitas |
-| alpha.6 | Interpreter mendukung tugas dan penanganan error | Uji tugas dan exception di executable native, termasuk cleanup saat gagal |
+| alpha.6 | Interpreter dan ELF mendukung tugas dan penanganan error, termasuk pemulihan setelah gagal | Perluas pengujian batas sumber daya di lingkungan Linux berbeda |
 | alpha.7 | REPL, paket lokal, dukungan dasar VS Code, pengukuran lokal | fmt, lint, test, bench, doc, debugger, LSP, distribusi paket |
 | alpha.8 | Satu permintaan HTTP lokal | Routing, middleware, WebSocket, JSON terstruktur, TLS, autentikasi, template, SQLite, PostgreSQL, MySQL, ORM, migrasi |
 | alpha.9 | Linux x86-64 | Build dan tes Linux ARM64, Windows, macOS Intel dan ARM, WebAssembly, Android |
 | beta | Seed mencapai hasil yang sama selama tiga generasi | Bootstrap seluruh compiler, runtime, dan pengelola paket dengan Orku |
 | 1.0 | Draf Core dan pengujian otomatis | Bekukan spesifikasi dan ABI, verifikasi kompatibilitas, audit stabilitas, ukur performa dan memori, uji instalasi bersih dan artefak distribusi |
+
+## Runtime native alpha.6
+
+`tests/runtime.py` memeriksa tugas dan error pada ELF mandiri dengan PATH kosong. Pengujian mencakup pemulihan dari 3.000 kegagalan dalam batas ruang alamat 8 MiB, 40 kelompok tugas berurutan dengan batas 8 deskriptor, dan satu kelompok dengan 16 tugas. Uji dua tugas yang saling menunggu melalui berkas penanda memeriksa eksekusi bersamaan tanpa menetapkan target kecepatan. Lihat [kontrak runtime](Toolkit.md#perilaku-executable-linux-x86-64).
 
 ## Fitur alpha.5
 

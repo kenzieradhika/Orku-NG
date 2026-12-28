@@ -1,6 +1,6 @@
 # Orku NG
 
-**0.1.0-alpha.5-dev** · Implementasi awal Orku Core untuk Linux
+**0.1.0-alpha.6-dev** · Implementasi awal Orku Core untuk Linux
 
 Orku membaca program `.ork` tanpa PHP. Tulis skrip langsung di tingkat berkas, beri anotasi tipe saat diperlukan, dan periksa program sebelum menjalankannya.
 
@@ -25,7 +25,9 @@ Total Rp20000
 
 [Perkembangan menuju 1.0](docs/Roadmap.md) memuat sintaks enum, struct, metode, generik, dan Option. Coba `./orku run examples/order.ork`.
 
-[Petunjuk dan batasan alpha.4-dev](docs/Toolkit.md) mencakup pustaka baru, impor antarberkas, paket lokal, penanganan error, tugas paralel, HTTP lokal, ekstensi VS Code dan bootstrap Seed. Coba `./orku run examples/project/main.ork` atau `./orku run examples/tasks.ork` setelah membangun CLI. HTTP, tugas paralel, dan penanganan error terstruktur masih khusus interpreter.
+Untuk mencoba tugas paralel dan penanganan error di program mandiri, jalankan `./orku build examples/tasks.ork -o build/tasks` lalu `./build/tasks`.
+
+[Petunjuk dan batasan toolkit](docs/Toolkit.md) mencakup pustaka baru, impor antarberkas, paket lokal, penanganan error, tugas paralel, HTTP lokal, ekstensi VS Code dan bootstrap Seed. Coba `./orku run examples/project/main.ork` atau `./orku run examples/tasks.ork` setelah membangun CLI. Mulai alpha.6, `try`, `catch`, `raise` dan `together` bisa dikompilasi ke ELF Linux x86-64. HTTP masih khusus interpreter.
 
 ## Mulai di Linux
 

@@ -1,11 +1,12 @@
-# Orku 0.1.0-alpha.4-dev
+# Toolkit Orku 0.1.0-alpha.6-dev
 
 Ekstensi eksperimental ini melengkapi draf Core. Gunakan Linux x86-64. Jalankan `make test` untuk menguji CLI, interpreter, native, dan bootstrap. Perintah `make test-editor` memerlukan Node.js.
 
 | Fitur | check dan run | build dan ir |
 |---|---|---|
 | Pustaka dasar, modul lokal dan paket | Ya | Ya |
-| try, catch, raise, together, http | Ya | E020 |
+| try, catch, raise, together | Ya | Ya |
+| http | Ya | E020 |
 
 ## Pustaka dasar
 
@@ -72,6 +73,14 @@ try {
 `try { ... } catch nama { ... }` menangkap error runtime berkode R. Variabel penangkap bertipe String dan hanya dapat dibaca. `raise ekspresiString` menghasilkan R308. Perubahan nilai lokal dalam blok yang gagal dibatalkan. I/O yang telah berlangsung tetap terjadi. Error statis dan `stop` tidak ditangkap. Di REPL, tulis `} catch nama {` pada satu baris.
 
 `together` menerima 1–16 pernyataan panggilan. Setiap tugas memiliki salinan nilai sendiri dan hasil panggilan diabaikan. Tugas dapat selesai dalam urutan apa pun. Blok menunggu semuanya lalu meneruskan kegagalan pertama menurut urutan sumber. Tidak ada pembatalan otomatis. Tugas bertingkat dan input `ask` di dalam tugas menghasilkan R309. Sinkronkan sendiri akses ke sumber daya eksternal.
+
+### Perilaku executable Linux x86-64
+
+Pada awal `try`, runtime menyimpan slot fungsi aktif dan menambah referensi nilai yang dibagi. Jika terjadi error runtime, runtime melepas frame pemanggilan yang dilewati, memulihkan slot, dan menjalankan `catch`. Ketika blok selesai normal, `give`, `break`, dan `next` yang keluar dari blok melepaskan salinan pemulihan. Dampak eksternal seperti penulisan file tetap terlihat. Biaya setiap blok aktif sebanding dengan jumlah slot fungsi tersebut.
+
+Interpreter memakai thread. ELF memakai satu proses Linux per tugas melalui `fork`. Proses induk menunggu semua anak dengan `wait4`, kemudian meneruskan error atau status `stop` pertama menurut urutan kode sumber. Setiap tugas memakai satu deskriptor `memfd_create` untuk mengirim pesan error tanpa bergantung pada kapasitas pipe. Jika proses atau deskriptor tidak dapat dibuat, tugas itu gagal dengan R309. Lingkungan harus mengizinkan syscall tersebut. Blok tidak menyediakan pembatalan atau batas waktu otomatis. Urutan cetak antartugas dapat berubah, dan keluaran yang panjang dapat bercampur.
+
+Jalankan `python3 tests/runtime.py` untuk membandingkan hasil interpreter dan ELF. Tes mencakup error bertingkat, pemulihan list, pola lompatan keluar blok, dua tugas yang harus saling menunggu, serta pesan error besar dan karakter NUL.
 
 ## HTTP lokal
 

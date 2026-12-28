@@ -93,7 +93,8 @@ try {
 }
 ''')
     assert run(orku, 'run', 'main.ork').stdout == 'R301 Pembagi nol\n7\nR308 gagal\n'
-    assert 'E020' in run(orku, 'build', 'main.ork', status=2).stderr
+    run(orku, 'build', 'main.ork')
+    assert run('./main').stdout == 'R301 Pembagi nol\n7\nR308 gagal\n'
     write('try { out missing } catch err { out err }\n')
     assert 'E101' in run(orku, 'check', 'main.ork', status=2).stderr
     write('''gagal() -> { raise "awal" }

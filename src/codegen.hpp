@@ -48,6 +48,10 @@ struct X64 {
             append(int(ins.x.a*sizeof(Cell)+(op==IfOk?offsetof(Cell,failed):0)));
             bytes({0,0x0f,0x84});branch(fn,ins.target);return;
         }
+        if(op==BeginTry){
+            bytes({0x48,0x8d,0x15});branch(fn,ins.target); // rdx = handler address
+            bytes({0x48,0x89,0xe1}); // rcx = caller stack pointer
+        }
         if(op==Call){
             ins.x.imm=p.at(ins.target).slots;
             primitive(Enter,ins);
@@ -57,7 +61,7 @@ struct X64 {
             bytes({0x49,0x89,0xc4,0x48,0x83,0xc4,8,0xc3});
         }else{
             primitive(op,ins);
-            if(op==Advance){bytes({0x48,0x85,0xc0,0x0f,0x84});branch(fn,ins.target);}
+            if(op==Advance||op==Spawn){bytes({0x48,0x85,0xc0,0x0f,0x84});branch(fn,ins.target);}
         }
     }
     void generate(const Program& p,const string& source,ostream& out){

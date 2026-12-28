@@ -78,9 +78,9 @@ inline void optimize(Program& p){
             if(i==code.size()||live[i]) continue;
             live[i]=true;
             auto& ins=code[i];auto op=ins.op;
-            if(op==JumpTo||op==IfZero||op==IfOk||op==Advance)
+            if(op==JumpTo||op==IfZero||op==IfOk||op==Advance||op==BeginTry||op==Spawn)
                 work.push_back(labels.at(ins.target));
-            if(op!=JumpTo&&op!=Stop&&op!=Unhandled&&op!=Ret) work.push_back(i+1);
+            if(op!=JumpTo&&op!=Stop&&op!=Unhandled&&op!=Raise&&op!=TaskDone&&op!=Ret) work.push_back(i+1);
         }
         set<int> read;
         for(size_t i=0;i<code.size();i++) if(live[i]){
