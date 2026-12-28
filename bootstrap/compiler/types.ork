@@ -1,0 +1,823 @@
+use "parser.ork"
+use string
+
+struct Binding {
+    name String
+    kind String
+    ty String
+    index Int
+}
+
+struct Scope {
+    tree[Ast]
+    globals[Binding]
+    locals[Binding]
+    result String
+    loops Int
+    constant Bool
+    variable String
+    concrete String
+    active[Int]
+}
+
+diagnose(code: String) -> {
+    out code
+    stop 2
+}
+
+expectType(actual: String, expected: String) -> {
+    when expected != "" and actual != expected { diagnose("E200") }
+}
+
+sliceText(text: String, begin: Int, end: Int): String -> {
+    value := ""
+    begin .. end - 1 each i {
+        value = value + string.at(text, i)
+    }
+    give value
+}
+
+listType(ty: String): Bool -> len(ty) > 1 and string.at(ty, 0) == "["
+optionType(ty: String): Bool -> len(ty) > 7 and sliceText(ty, 0, 7) == "Option["
+
+inside(ty: String): String -> {
+    when listType(ty) { give sliceText(ty, 1, len(ty) - 1) }
+    when optionType(ty) { give sliceText(ty, 7, len(ty) - 1) }
+    diagnose("E200")
+    give ""
+}
+
+canonical(ty: String): String -> {
+    when ty == "i64" { give "Int" }
+    when ty == "f64" { give "Float" }
+    when listType(ty) { give "[" + canonical(inside(ty)) + "]" }
+    when optionType(ty) { give "Option[" + canonical(inside(ty)) + "]" }
+    give ty
+}
+
+integerType(ty: String): Bool -> ty == "Int" or ty == "i8" or ty == "i16" or ty == "i32" or ty == "u8" or ty == "u16" or ty == "u32" or ty == "u64"
+scalarType(ty: String): Bool -> integerType(ty) or ty == "Float" or ty == "String" or ty == "Bool" or ty == "Duration"
+primitiveName(text: String): Bool -> scalarType(canonical(text)) or text == "Unit" or text == "Range" or text == "len" or text == "int" or text == "some" or text == "none" or text == "valueOr" or text == "present" or text == "Option"
+
+symbolInfo(name: String, kind: String, ty: String, index: Int): Binding -> {
+    give Binding {
+        name: name
+        kind: kind
+        ty: ty
+        index: index
+    }
+}
+
+resolve(names: [Binding], name: String): Binding -> {
+    names each item {
+        when item.name == name { give item }
+    }
+    give symbolInfo(name, "", "", -1)
+}
+
+requireLocal(ctx: Scope, name: String): Binding -> {
+    found := resolve(ctx.locals, name)
+    when found.index < 0 { diagnose("E101") }
+    when ctx.constant and found.kind != "const" { diagnose("E204") }
+    give found
+}
+
+declare(ctx: Scope, item: Binding): Scope -> {
+    when primitiveName(item.name) or resolve(ctx.globals, item.name).index >= 0 or resolve(ctx.locals, item.name).index >= 0 { diagnose("E102") }
+    when item.kind != "const" and capital(item.name) { syntaxError() }
+    when item.ty == "Unit" { diagnose("E200") }
+    env := ctx
+    env.locals = ctx.locals + [item]
+    give env
+}
+
+afterNode(tree: [Ast], i: Int): Int -> i + tree[i].width
+
+children(tree: [Ast], i: Int): [Int] -> {
+    indices: [Int] := []
+    j := i + 1
+    end := afterNode(tree, i)
+    loop {
+        when j >= end { break }
+        indices = indices + [j]
+        j = afterNode(tree, j)
+    }
+    give indices
+}
+
+validType(ctx: Scope, ty: String): Unit -> {
+    when ty == "" or scalarType(ty) or ty == "Range" { give }
+    when listType(ty) or optionType(ty) {
+        validType(ctx, inside(ty))
+        give
+    }
+    when resolve(ctx.globals, ty).kind != "type" { diagnose("E200") }
+}
+
+enumType(ctx: Scope, ty: String): Bool -> {
+    found := resolve(ctx.globals, ty)
+    give found.kind == "type" and found.ty == "enum"
+}
+
+fieldType(ctx: Scope, ty: String, key: String): String -> {
+    found := resolve(ctx.globals, ty)
+    when found.kind != "type" or found.ty == "enum" { diagnose("E200") }
+    children(ctx.tree, found.index) each i {
+        when ctx.tree[i].text == key { give canonical(ctx.tree[i].annotation) }
+    }
+    diagnose("E200")
+    give ""
+}
+
+validateShape(ctx: Scope, id: Int, path: [Int]): Unit -> {
+    path each previous {
+        when previous == id { diagnose("E202") }
+    }
+    seen: [String] := []
+    children(ctx.tree, id) each i {
+        field := ctx.tree[i]
+        seen each key {
+            when key == field.text { diagnose("E102") }
+        }
+        seen = seen + [field.text]
+        when field.op == "variant" { next }
+        when capital(field.text) { syntaxError() }
+        ty := canonical(field.annotation)
+        validType(ctx, ty)
+        loop {
+            when not listType(ty) and not optionType(ty) { break }
+            ty = inside(ty)
+        }
+        target := resolve(ctx.globals, ty)
+        when target.kind == "type" { validateShape(ctx, target.index, path + [id]) }
+    }
+}
+
+limitText(ty: String, negative: Bool): String -> {
+    when ty == "u8" { give "255" }
+    when ty == "u16" { give "65535" }
+    when ty == "u32" { give "4294967295" }
+    when ty == "u64" { give "18446744073709551615" }
+    when ty == "i8" {
+        when negative { give "128" }
+        give "127"
+    }
+    when ty == "i16" {
+        when negative { give "32768" }
+        give "32767"
+    }
+    when ty == "i32" {
+        when negative { give "2147483648" }
+        give "2147483647"
+    }
+    when negative { give "9223372036854775808" }
+    give "9223372036854775807"
+}
+
+checkDigits(text: String, bound: String) -> {
+    start := 0
+    loop {
+        when start >= len(text) or string.at(text, start) != "0" { break }
+        start = start + 1
+    }
+    count := len(text) - start
+    when count > len(bound) { diagnose("E201") }
+    when count == len(bound) {
+        0 .. count - 1 each i {
+            a := int(string.at(text, start + i))
+            b := int(string.at(bound, i))
+            when a > b { diagnose("E201") }
+            when a < b { give }
+        }
+    }
+}
+
+numberType(text: String, hint: String, negative: Bool): String -> {
+    when string.contains(text, ".") { give "Float" }
+    when string.contains(text, "ms") {
+        checkDigits(sliceText(text, 0, len(text) - 2), limitText("Int", false))
+        give "Duration"
+    }
+    when string.contains(text, "s") {
+        checkDigits(sliceText(text, 0, len(text) - 1), "9223372036854775")
+        give "Duration"
+    }
+    ty := "Int"
+    when integerType(hint) { ty = hint }
+    when negative and string.at(ty, 0) == "u" { diagnose("E200") }
+    checkDigits(text, limitText(ty, negative))
+    give ty
+}
+
+displayType(ctx: Scope, ty: String) -> {
+    when not scalarType(ty) and not enumType(ctx, ty) { diagnose("E200") }
+}
+
+interpolation(ctx: Scope, text: String) -> {
+    i := 1
+    end := len(text) - 1
+    loop {
+        when i >= end { break }
+        c := string.at(text, i)
+        i = i + 1
+        when c == "\\" {
+            i = i + 1
+            next
+        }
+        when c != "{{" and c != "}}" { next }
+        when string.at(text, i) == c {
+            i = i + 1
+            next
+        }
+        when c == "}}" { diagnose("E001") }
+        when ctx.constant { diagnose("E204") }
+        ty := ""
+        loop {
+            start := i
+            when not letter(string.at(text, i)) { diagnose("E001") }
+            loop {
+                ch := string.at(text, i)
+                when not letter(ch) and not digitChar(ch) { break }
+                i = i + 1
+            }
+            key := sliceText(text, start, i)
+            when ty == "" { ty = requireLocal(ctx, key).ty } otherwise { ty = fieldType(ctx, ty, key) }
+            when string.at(text, i) != "." { break }
+            i = i + 1
+        }
+        when string.at(text, i) != "}}" { diagnose("E001") }
+        displayType(ctx, ty)
+        i = i + 1
+    }
+}
+
+binaryType(ctx: Scope, symbol: String, left: String, right: String): String -> {
+    expectType(right, left)
+    level := precedence(symbol)
+    when level == 2 or level == 3 {
+        expectType(left, "Bool")
+        give "Bool"
+    }
+    when level == 6 {
+        expectType(left, "Int")
+        give "Range"
+    }
+    numeric := integerType(left) or left == "Float"
+    when level == 4 or level == 5 {
+        when numeric or left == "Duration" or (level == 4 and (left == "Bool" or left == "String" or enumType(ctx, left))) { give "Bool" }
+        diagnose("E200")
+    }
+    when symbol == "+" and (left == "String" or listType(left)) { give left }
+    when not numeric or (left == "Float" and symbol == "%") { diagnose("E200") }
+    give left
+}
+
+matchParam(pattern: String, ty: String, variable: String, current: String): String -> {
+    when pattern == "" { give current }
+    when pattern == variable {
+        expectType(ty, current)
+        give ty
+    }
+    when listType(pattern) and listType(ty) or optionType(pattern) and optionType(ty) {
+        give matchParam(inside(pattern), inside(ty), variable, current)
+    }
+    expectType(ty, canonical(pattern))
+    give current
+}
+
+substitute(pattern: String, variable: String, concrete: String): String -> {
+    when pattern == "" { give "" }
+    when pattern == variable {
+        when concrete == "" { diagnose("E202") }
+        give concrete
+    }
+    when listType(pattern) { give "[" + substitute(inside(pattern), variable, concrete) + "]" }
+    when optionType(pattern) { give "Option[" + substitute(inside(pattern), variable, concrete) + "]" }
+    give canonical(pattern)
+}
+
+libraryType(name: String, args: [String]): String -> {
+    when name == "len" {
+        when len(args) != 1 or (args[0] != "String" and not listType(args[0])) { diagnose("E200") }
+        give "Int"
+    }
+    when name == "some" {
+        when len(args) != 1 or args[0] == "Unit" { diagnose("E200") }
+        give "Option[" + args[0] + "]"
+    }
+    when name == "present" {
+        when len(args) != 1 or not optionType(args[0]) { diagnose("E200") }
+        give "Bool"
+    }
+    when name == "valueOr" {
+        when len(args) != 2 or not optionType(args[0]) { diagnose("E200") }
+        expectType(args[1], inside(args[0]))
+        give args[1]
+    }
+    when name == "json.decode" {
+        when len(args) != 2 or args[0] != "String" { diagnose("E200") }
+        give "Option[" + args[1] + "]"
+    }
+    when name == "json.encode" {
+        when len(args) != 1 { diagnose("E200") }
+        give "String"
+    }
+    signature := ""
+    args each ty { signature = signature + "/" + ty }
+    when name == "time.now" {
+        when len(args) != 0 { diagnose("E200") }
+        give "Int"
+    }
+    when name == "math.max" or name == "math.min" {
+        expectType(signature, "/Int/Int")
+        give "Int"
+    }
+    when name == "math.sign" or name == "math.abs" {
+        expectType(signature, "/Int")
+        give "Int"
+    }
+    when name == "file.create" or name == "string.contains" {
+        expectType(signature, "/String/String")
+        give "Bool"
+    }
+    when name == "string.at" {
+        expectType(signature, "/String/Int")
+        give "String"
+    }
+    when name == "file.exists" or name == "json.valid" {
+        expectType(signature, "/String")
+        give "Bool"
+    }
+    when name == "file.read" or name == "json.quote" or name == "string.upper" or name == "string.lower" or name == "string.trim" {
+        expectType(signature, "/String")
+        give "String"
+    }
+    when name == "int" {
+        expectType(signature, "/String")
+        give "Int"
+    }
+    diagnose("E101")
+    give ""
+}
+
+callType(ctx: Scope, id: Int, hint: String, allowResult: Bool): String -> {
+    when ctx.constant { diagnose("E204") }
+    parts := children(ctx.tree, id)
+    callee := ctx.tree[id + 1]
+    name := callee.text
+    indices: [Int] := []
+    when callee.op == "field" {
+        base := ctx.tree[id + 2]
+        when base.op == "id" and resolve(ctx.globals, base.text).kind == "use" {
+            name = base.text + "." + name
+        } otherwise {
+            when resolve(ctx.globals, name).kind != "fn" { diagnose("E101") }
+            indices = [id + 2]
+        }
+    } otherwise {
+        when callee.op != "id" { diagnose("E101") }
+    }
+    when (name == "int" or name == "file.read") and not allowResult { diagnose("E200") }
+    1 .. len(parts) - 1 each n { indices = indices + [parts[n]] }
+    when name == "none" {
+        when len(indices) != 0 or not optionType(hint) { diagnose("E200") }
+        give hint
+    }
+    fn := resolve(ctx.globals, name)
+    params: [Int] := []
+    variable := ""
+    when fn.kind == "fn" {
+        params = children(ctx.tree, fn.index)
+        variable = ctx.tree[fn.index].generic
+        when len(params) != len(indices) + 1 { diagnose("E200") }
+    }
+    args: [String] := []
+    concrete := ""
+    inferBody := false
+    0 .. len(indices) - 1 each i {
+        pattern := ""
+        when fn.kind == "fn" {
+            pattern = ctx.tree[params[i]].annotation
+            when pattern == "" { inferBody = true }
+        }
+        expected := canonical(pattern)
+        when variable != "" and string.contains(pattern, variable) { expected = "" }
+        when name == "some" and optionType(hint) { expected = inside(hint) }
+        when name == "valueOr" and i == 1 and optionType(args[0]) { expected = inside(args[0]) }
+        actual := infer(ctx, indices[i], expected, false)
+        concrete = matchParam(pattern, actual, variable, concrete)
+        args = args + [actual]
+    }
+    when fn.kind != "fn" { give libraryType(name, args) }
+    result := substitute(fn.ty, variable, concrete)
+    when result != "" and not inferBody and variable == "" { give result }
+    ctx.active each index {
+        when index == fn.index {
+            when result == "" or inferBody { diagnose("E202") }
+            give result
+        }
+    }
+    give verifyFunction(ctx, fn.index, args, result)
+}
+
+infer(ctx: Scope, id: Int, hint: String, allowResult: Bool): String -> {
+    node := ctx.tree[id]
+    op := node.op
+    text := node.text
+    a := id + 1
+    when op == "lit" {
+        when text == "true" or text == "false" { give "Bool" }
+        when string.at(text, 0) == "\"" {
+            interpolation(ctx, text)
+            give "String"
+        }
+        give numberType(text, hint, false)
+    }
+    when op == "id" { give requireLocal(ctx, text).ty }
+    when op == "call" { give callType(ctx, id, hint, allowResult) }
+    when op == "ask" {
+        when ctx.constant { diagnose("E204") }
+        interpolation(ctx, ctx.tree[a].text)
+        give "String"
+    }
+    when op == "unary" {
+        value := ctx.tree[a]
+        when text == "-" and value.op == "lit" and digitChar(string.at(value.text, 0)) and not string.contains(value.text, "s") {
+            give numberType(value.text, hint, true)
+        }
+        ty := infer(ctx, a, hint, false)
+        when text == "not" {
+            expectType(ty, "Bool")
+            give ty
+        }
+        when ty != "Float" and (not integerType(ty) or string.at(ty, 0) == "u") { diagnose("E200") }
+        give ty
+    }
+    when op == "binary" {
+        expected := hint
+        when precedence(text) <= 6 { expected = "" }
+        left := infer(ctx, a, expected, false)
+        right := infer(ctx, afterNode(ctx.tree, a), left, false)
+        when left == "Int" and ctx.tree[a].op == "lit" and integerType(right) {
+            left = numberType(ctx.tree[a].text, right, false)
+        }
+        give binaryType(ctx, text, left, right)
+    }
+    when op == "index" {
+        base := infer(ctx, a, "", false)
+        when not listType(base) { diagnose("E200") }
+        expectType(infer(ctx, afterNode(ctx.tree, a), "", false), "Int")
+        give inside(base)
+    }
+    when op == "field" {
+        base := ctx.tree[a]
+        when base.op == "id" and enumType(ctx, base.text) {
+            shape := resolve(ctx.globals, base.text)
+            children(ctx.tree, shape.index) each k {
+                when ctx.tree[k].text == text { give base.text }
+            }
+            diagnose("E101")
+        }
+        give fieldType(ctx, infer(ctx, a, "", false), text)
+    }
+    when op == "list" {
+        element := ""
+        when listType(hint) { element = inside(hint) }
+        children(ctx.tree, id) each k {
+            ty := infer(ctx, k, element, false)
+            expectType(ty, element)
+            when ty == "Unit" { diagnose("E200") }
+            element = ty
+        }
+        when element == "" { diagnose("E202") }
+        give "[" + element + "]"
+    }
+    when op == "new" {
+        shape := resolve(ctx.globals, text)
+        when shape.kind != "type" or shape.ty == "enum" { diagnose("E101") }
+        keys: [String] := []
+        children(ctx.tree, id) each k {
+            key := ctx.tree[k].text
+            keys each prior {
+                when prior == key { diagnose("E200") }
+            }
+            keys = keys + [key]
+            ty := fieldType(ctx, text, key)
+            expectType(infer(ctx, k + 1, ty, false), ty)
+        }
+        when len(keys) != len(children(ctx.tree, shape.index)) { diagnose("E200") }
+        give text
+    }
+    diagnose("E200")
+    give ""
+}
+
+struct Flow {
+    closed Bool
+    ty String
+}
+
+flowOf(closed: Bool, ty: String): Flow -> {
+    give Flow {
+        closed: closed
+        ty: ty
+    }
+}
+
+joinType(left: String, right: String): String -> {
+    when left == "" { give right }
+    when right != "" { expectType(right, left) }
+    give left
+}
+
+checkTarget(ctx: Scope, id: Int): String -> {
+    i := id
+    loop {
+        when ctx.tree[i].op == "id" { break }
+        when ctx.tree[i].op != "index" and ctx.tree[i].op != "field" { diagnose("E103") }
+        i = i + 1
+    }
+    found := requireLocal(ctx, ctx.tree[i].text)
+    when found.kind != "var" { diagnose("E103") }
+    give infer(ctx, id, "", false)
+}
+
+// Evaluate the integer subset of constant expressions. Unknown values propagate.
+foldInt(ctx: Scope, id: Int): Option[Int] -> {
+    node := ctx.tree[id]
+    text := node.text
+    when node.op == "lit" {
+        when text == "true" { give some(1) }
+        when text == "false" { give some(0) }
+        number := int(text) else { give none() }
+        give some(number)
+    }
+    when node.op == "id" {
+        item := requireLocal(ctx, text)
+        when item.kind == "const" { give foldInt(ctx, item.index + 1) }
+    }
+    when node.op == "unary" {
+        inner := foldInt(ctx, id + 1)
+        when not present(inner) { give none() }
+        x := valueOr(inner, 0)
+        when text == "-" { give some(-x) }
+        when x == 0 { give some(1) }
+        give some(0)
+    }
+    when node.op != "binary" { give none() }
+    left := foldInt(ctx, id + 1)
+    a := valueOr(left, 0)
+    when present(left) and ((text == "and" and a == 0) or (text == "or" and a != 0)) { give left }
+    right := foldInt(ctx, afterNode(ctx.tree, id + 1))
+    b := valueOr(right, 0)
+    when (text == "/" or text == "%") and present(right) and b == 0 { diagnose("E204") }
+    when not present(left) or not present(right) { give none() }
+    when text == "+" { give some(a + b) }
+    when text == "-" { give some(a - b) }
+    when text == "*" { give some(a * b) }
+    when text == "/" { give some(a / b) }
+    when text == "%" { give some(a % b) }
+    when text == "and" or text == "or" { give right }
+    when text == ".." { give none() }
+    when (text == "==" and a == b) or (text == "!=" and a != b) or (text == "<" and a < b) or (text == ">" and a > b) or (text == "<=" and a <= b) or (text == ">=" and a >= b) { give some(1) }
+    give some(0)
+}
+
+verifyBinding(ctx: Scope, id: Int): Scope -> {
+    node := ctx.tree[id]
+    env := ctx
+    env.constant = node.op == "const"
+    rhs := id + 1
+    expected := substitute(node.annotation, ctx.variable, ctx.concrete)
+    validType(ctx, expected)
+    when node.op == "set" {
+        expected = checkTarget(ctx, rhs)
+        rhs = afterNode(ctx.tree, rhs)
+    }
+    actual := infer(env, rhs, expected, true)
+    expectType(actual, expected)
+    when env.constant {
+        try {
+            foldInt(env, rhs)
+        } catch problem {
+            diagnose("E204")
+        }
+    }
+    handler := afterNode(ctx.tree, rhs)
+    when handler < afterNode(ctx.tree, id) {
+        when ctx.tree[rhs].op != "call" or (ctx.tree[rhs].text != "int" and ctx.tree[rhs].text != "read") { diagnose("E200") }
+        when not verifyStatement(ctx, handler).closed { diagnose("E203") }
+    }
+    when node.op == "set" { give ctx }
+    give declare(ctx, symbolInfo(node.text, node.op, actual, id))
+}
+
+verifyMatch(ctx: Scope, id: Int): Flow -> {
+    subject := infer(ctx, id + 1, "", false)
+    exhaustive := ctx.tree[id].annotation == "exhaustive"
+    when exhaustive and not enumType(ctx, subject) { syntaxError() }
+    closed := true
+    result := ""
+    covered: [String] := []
+    i := afterNode(ctx.tree, id + 1)
+    loop {
+        when ctx.tree[i].op != "arm" { break }
+        pattern := ctx.tree[i + 1]
+        comparison := ctx.tree[i].text
+        when pattern.op == "field" and enumType(ctx, subject) {
+            when comparison != "==" { diagnose("E200") }
+            covered each prior {
+                when prior == pattern.text { diagnose("E102") }
+            }
+            covered = covered + [pattern.text]
+        } otherwise {
+            when pattern.op != "lit" and not (pattern.op == "id" and requireLocal(ctx, pattern.text).kind == "const") and not (pattern.op == "unary" and pattern.text == "-" and ctx.tree[i + 2].op == "lit") { diagnose("E200") }
+        }
+        binaryType(ctx, comparison, subject, infer(ctx, i + 1, subject, false))
+        arm := verifyStatement(ctx, afterNode(ctx.tree, i + 1))
+        result = joinType(result, arm.ty)
+        closed = closed and arm.closed
+        i = afterNode(ctx.tree, i)
+    }
+    when exhaustive {
+        shape := resolve(ctx.globals, subject)
+        when len(covered) != len(children(ctx.tree, shape.index)) { diagnose("E203") }
+        give flowOf(closed, result)
+    }
+    fallback := verifyStatement(ctx, i)
+    give flowOf(closed and fallback.closed, joinType(result, fallback.ty))
+}
+
+verifyStatement(ctx: Scope, id: Int): Flow -> {
+    node := ctx.tree[id]
+    op := node.op
+    a := id + 1
+    end := afterNode(ctx.tree, id)
+    when op == "block" or op == "root" {
+        env := ctx
+        closed := false
+        result := ""
+        children(ctx.tree, id) each k {
+            kind := ctx.tree[k].op
+            when kind == "var" or kind == "const" or kind == "set" {
+                env = verifyBinding(env, k)
+            } otherwise {
+                part := verifyStatement(env, k)
+                closed = closed or part.closed
+                result = joinType(result, part.ty)
+            }
+        }
+        give flowOf(closed, result)
+    }
+    when op == "give" {
+        when len(ctx.active) == 0 { diagnose("E104") }
+        ty := "Unit"
+        when a < end { ty = infer(ctx, a, ctx.result, false) }
+        expectType(ty, ctx.result)
+        give flowOf(true, ty)
+    }
+    when op == "stop" or op == "wait" {
+        expected := "Int"
+        when op == "wait" { expected = "Duration" }
+        when a < end { expectType(infer(ctx, a, "", false), expected) }
+        give flowOf(op == "stop", "")
+    }
+    when op == "break" or op == "next" {
+        when ctx.loops == 0 { diagnose("E104") }
+        give flowOf(false, "")
+    }
+    when op == "when" {
+        expectType(infer(ctx, a, "", false), "Bool")
+        yes := afterNode(ctx.tree, a)
+        no := afterNode(ctx.tree, yes)
+        first := verifyStatement(ctx, yes)
+        second := flowOf(false, "")
+        when no < end { second = verifyStatement(ctx, no) }
+        give flowOf(first.closed and second.closed, joinType(first.ty, second.ty))
+    }
+    when op == "check" { give verifyMatch(ctx, id) }
+    when op == "each" or op == "times" or op == "loop" {
+        inner := ctx
+        inner.loops = ctx.loops + 1
+        body := a
+        when op != "loop" {
+            ty := infer(ctx, a, "", false)
+            body = afterNode(ctx.tree, a)
+            when op == "times" {
+                expectType(ty, "Int")
+            } otherwise {
+                element := "Int"
+                when ty != "Range" {
+                    when not listType(ty) { diagnose("E200") }
+                    element = inside(ty)
+                }
+                inner = declare(inner, symbolInfo(node.text, "fixed", element, id))
+            }
+        }
+        give flowOf(false, verifyStatement(inner, body).ty)
+    }
+    when op == "try" {
+        first := verifyStatement(ctx, a)
+        message := afterNode(ctx.tree, a)
+        env := declare(ctx, symbolInfo(ctx.tree[message].text, "fixed", "String", message))
+        second := verifyStatement(env, message + 1)
+        give flowOf(first.closed and second.closed, joinType(first.ty, second.ty))
+    }
+    when op == "raise" {
+        expectType(infer(ctx, a, "", false), "String")
+        give flowOf(true, "")
+    }
+    when op == "together" {
+        children(ctx.tree, id) each k { infer(ctx, k, "", false) }
+    }
+    when op == "out" { displayType(ctx, infer(ctx, a, "", false)) }
+    when op == "call" { infer(ctx, id, "", false) }
+    when op == "var" or op == "const" or op == "set" { verifyBinding(ctx, id) }
+    give flowOf(false, "")
+}
+
+verifyFunction(ctx: Scope, id: Int, args: [String], expected: String): String -> {
+    env := ctx
+    env.active = ctx.active + [id]
+    env.variable = ctx.tree[id].generic
+    env.concrete = ""
+    env.result = expected
+    env.loops = 0
+    env.locals = []
+    params := children(ctx.tree, id)
+    0 .. len(args) - 1 each n {
+        param := ctx.tree[params[n]]
+        env.concrete = matchParam(param.annotation, args[n], env.variable, env.concrete)
+        validType(ctx, args[n])
+        env = declare(env, symbolInfo(param.text, "fixed", args[n], params[n]))
+    }
+    body := params[len(args)]
+    when expected != "Unit" { validType(ctx, expected) }
+    when ctx.tree[body].op != "block" {
+        actual := infer(env, body, expected, false)
+        expectType(actual, expected)
+        give actual
+    }
+    result := verifyStatement(env, body)
+    ty := joinType(expected, result.ty)
+    when ty == "" { ty = "Unit" }
+    when not result.closed and ty != "Unit" { diagnose("E203") }
+    give ty
+}
+
+checkTree(tree: [Ast]): Scope -> {
+    ctx := Scope {
+        tree: tree
+        globals: []
+        locals: []
+        result: ""
+        loops: 0
+        constant: false
+        variable: ""
+        concrete: ""
+        active: []
+    }
+    phase := 0
+    children(tree, 0) each i {
+        node := tree[i]
+        name := node.text
+        step := 2
+        when node.op == "use" { step = 0 }
+        when node.op == "fn" or node.op == "type" { step = 1 }
+        when step < phase { syntaxError() }
+        phase = step
+        when step == 2 { next }
+        when primitiveName(name) or resolve(ctx.globals, name).index >= 0 { diagnose("E102") }
+        when node.op == "use" and name != "string" and name != "file" and name != "json" and name != "math" and name != "time" { diagnose("E101") }
+        when node.op == "fn" and capital(name) { syntaxError() }
+        ctx.globals = ctx.globals + [symbolInfo(name, node.op, canonical(node.annotation), i)]
+    }
+    ctx.globals each item {
+        when item.kind == "type" { validateShape(ctx, item.index, []) }
+    }
+    verifyStatement(ctx, 0)
+    ctx.globals each fn {
+        when fn.kind != "fn" { next }
+        params := children(tree, fn.index)
+        typed := true
+        args: [String] := []
+        variable := tree[fn.index].generic
+        used := false
+        0 .. len(params) - 2 each k {
+            ty := canonical(tree[params[k]].annotation)
+            when ty == "" { typed = false }
+            args = args + [ty]
+            loop {
+                when not listType(ty) and not optionType(ty) { break }
+                ty = inside(ty)
+            }
+            when ty == variable { used = true }
+        }
+        when variable != "" {
+            when not used { diagnose("E202") }
+            next
+        }
+        when typed { verifyFunction(ctx, fn.index, args, fn.ty) }
+    }
+    give ctx
+}

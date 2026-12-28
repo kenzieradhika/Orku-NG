@@ -35,6 +35,25 @@ Pada pengujian awal, tokens.ork dan parse.ork cocok dengan frontend C++ untuk 12
 
 Pembuatan daftar token dengan penggabungan berulang menyalin banyak elemen pada masukan besar. Untuk saat ini jalankan parser dengan backend ELF. Beban memori dan waktu mode interpreter untuk parsing diri sendiri belum diuji.
 
+## Pemeriksa tipe dan impor lokal
+
+`bootstrap/compiler/check.ork` membaca input.ork beserta impor lokal, kemudian memeriksa tipe tanpa menjalankan program. Status 0 menandakan sumber diterima. Saat pemeriksaan gagal, driver mencetak kode kesalahan ke stdout dan berhenti dengan status 2.
+
+```sh
+demo=$(mktemp -d)
+./orku build bootstrap/compiler/check.ork -o "$demo/checker"
+cp bootstrap/compiler/*.ork "$demo/"
+cp bootstrap/compiler/check.ork "$demo/input.ork"
+(cd "$demo" && ./checker)
+python3 tests/selfhost_types.py
+```
+
+`modules.ork` memuat definisi berdasarkan direktori berkas pengimpor, menggabungkan impor pustaka standar, dan menolak siklus atau pernyataan yang dijalankan di tingkat atas modul. Gunakan nama relatif yang berakhir dengan .ork dan pemisah /. Path absolut, komponen . atau .. serta katalog paket belum didukung.
+
+`types.ork` memeriksa deklarasi, cakupan variabel, target penugasan, tipe primitif, list, record, enum, Option, spesialisasi fungsi, syarat cabang, kelengkapan pola enum, dan jalur pengembalian fungsi. Modul standar yang diperiksa saat ini adalah file, string, math, time dan json. Penghitungan konstanta saat pemeriksaan masih terbatas pada ekspresi integer dan boolean. Pemeriksa belum menyamai semua diagnostik C++, terutama untuk konstanta non-integer, inferensi fungsi tanpa anotasi dan pelaporan lokasi kesalahan.
+
+Pengujian awal di Linux x86-64 membandingkan status dan kode diagnostik dengan CLI utama untuk 109 masukan, termasuk 44 kasus Core, 20 regresi dan program dengan impor bertingkat. Tes juga memeriksa bahwa file.create di sumber tidak dijalankan. Dalam tes terpisah, checker dengan PATH kosong menerima sumber checker sendiri yang terdiri dari beberapa modul. Tes ini belum membangun ulang executable.
+
 ## Kriteria selesai
 
-Compiler C++20 masih membangun lexer dan parser. Tahap berikutnya meliputi pemeriksaan tipe dan pembangkitan kode dalam Orku. Untuk menyatakan Beta.1, compiler hasil bootstrap harus mampu membangun ulang compiler yang sama secara konsisten tanpa memanggil frontend C++ Orku. Hasilnya juga harus diuji terhadap program Core yang valid dan program yang harus ditolak. Membaca struktur sumber sendiri atau mengulang tes Seed saja belum memenuhi kriteria tersebut.
+Compiler C++20 masih membangun lexer, parser dan pemeriksa tipe. Tahap berikutnya adalah pembangkitan kode dalam Orku. Untuk menyatakan Beta.1, compiler hasil bootstrap harus mampu membangun ulang compiler yang sama secara konsisten tanpa memanggil frontend C++ Orku. Hasilnya juga harus diuji terhadap program Core yang valid dan program yang harus ditolak. Membaca struktur sumber sendiri atau mengulang tes Seed saja belum memenuhi kriteria tersebut.

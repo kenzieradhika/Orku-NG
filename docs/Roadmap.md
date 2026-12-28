@@ -13,7 +13,7 @@ Compiler utama masih menggunakan C++20. Backend ELF langsung tersedia di Linux x
 | alpha.9.1 | Linux x86-64 dan [44 kasus Core WebAssembly di Node.js](WebAssembly.md) | Perluas runtime Wasm dan tes browser |
 | alpha.9.2 | [CLI portabel](Portable.md) lulus di Linux x86-64, Linux ARM64 dan Windows x64 | Backend native untuk aplikasi ARM64 dan Windows |
 | alpha.9.3 | [macOS Intel, Apple Silicon dan Android x86-64](Portable.md) lulus, build Android ARM64 berhasil | Eksekusi perangkat Android ARM64 |
-| beta.1 | [Lexer dan parser Core ditulis dalam Orku](SelfHosting.md), Seed lama mencapai hasil yang sama selama tiga generasi | Pemeriksaan tipe, pembangkitan kode, bootstrap compiler Core dan tes kompatibilitas |
+| beta.1 | [Lexer, parser, impor lokal dan pemeriksa tipe dalam Orku](SelfHosting.md), Seed lama mencapai hasil yang sama selama tiga generasi | Pembangkitan kode, bootstrap compiler Core dan tes kompatibilitas |
 | beta lanjutan | Belum terverifikasi | Perluas bootstrap ke runtime dan pengelola paket |
 | 1.0 | Draf Core dan pengujian otomatis | Bekukan spesifikasi dan ABI, verifikasi kompatibilitas, audit stabilitas, ukur performa dan memori, uji instalasi bersih dan artefak distribusi |
 
