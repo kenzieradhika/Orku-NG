@@ -136,3 +136,46 @@ requireExhaustive(c,tag,seen) -> {
         v = load(v+8)
     }
 }
+// Fold adjacent literals only when precedence and runtime traps are preserved.
+plainLiteral(s) -> {
+    p := s+1
+    loop {
+        when byte(p)==34 { give span(s+1,p) }
+        when byte(p)==92 or byte(p)==123 or byte(p)==125 or not byte(p) { give 0 }
+        p = p+1
+    }
+}
+foldScalar(c,rank) -> {
+    first := load(c)
+    b := load(first+16)
+    when not b or load(first+8)!=load(b+8) { give 0 }
+    when same(peek(c),"not") and (same(load(b),"true") or same(load(b),"false")) {
+        take(c)
+        give emitBox(c,2,same(take(c),"false"))
+    }
+    d := load(b+16)
+    when not d or not load(d+16) or load(first+8)!=load(d+8) { give 0 }
+    op := load(b)
+    strength := precedence(op)+1
+    when strength<rank or strength<6 or precedence(load(load(d+16)))+1>strength { give 0 }
+    when kindAt(c)==3 and load(d+24)==3 and same(op,"+") {
+        x := plainLiteral(peek(c))
+        y := plainLiteral(load(d))
+        when not x or not y { give 0 }
+        store(c,load(d+16))
+        trace(c,"  Text ",0)
+        textBox(c,cat(x,y))
+        give 3
+    }
+    when kindAt(c)==4 and load(d+24)==4 and length(peek(c))<32 and length(load(d))<32 {
+        x := val(readFloat(peek(c)))
+        y := val(readFloat(load(d)))
+        result := 0
+        when same(op,"*") { result = fop(2,x,y) } otherwise {
+            when same(op,"/") and y { result = fop(3,x,y) } otherwise { give 0 }
+        }
+        store(c,load(d+16))
+        give emitBox(c,4,result)
+    }
+    give 0
+}

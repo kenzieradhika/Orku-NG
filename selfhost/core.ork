@@ -439,7 +439,10 @@ coreExpr(c,minRank,hint) -> {
             t = emitBox(c,1,x)
         } otherwise { store(c,saved) }
     }
-    when not load(c+216) { t = coreAtom(c,hint) }
+    when not load(c+216) {
+        t = foldScalar(c,minRank)
+        when not t { t = coreAtom(c,hint) }
+    }
     loop {
         when same(peek(c),"[") or same(peek(c),".") {
             when same(peek(c),".") {

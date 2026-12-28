@@ -387,13 +387,29 @@ mathAPI(a,b,d,m,sig) -> {
         result := box(1,1)
         when load(a)==4 {
             when y==4602678819172646912 { give rootFloat(x) }
-            when magnitude(y)>=4881901996069617664 or val(floatIntegral(y,"trunc"))!=y { give 0 }
+            when magnitude(y)>=4841369599423283200 { give 0 }
             result = box(4,4607182418800017408)
             when y<0 {
                 when magnitude(x)==0 { give 0 }
                 a = opValue(result,a,"/")
             }
             y = magnitude(y)
+            whole := val(floatIntegral(y,"trunc"))
+            fraction := fop(1,y,whole)
+            when fraction {
+                when x<0 { give 0 }
+                root := a
+                loop {
+                    when not fraction { break }
+                    root = rootFloat(val(root))
+                    fraction = fop(0,fraction,fraction)
+                    when fraction>=4607182418800017408 {
+                        result = opValue(result,root,"*")
+                        fraction = fop(1,fraction,4607182418800017408)
+                    }
+                }
+            }
+            y = whole
             when y { y = (y%4503599627370496+4503599627370496)/powTwo(1075-y/4503599627370496) }
         }
         when y<0 { rtFail("R302") }
