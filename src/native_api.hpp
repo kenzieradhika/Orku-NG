@@ -15,12 +15,12 @@ enum Math { Add, Sub, Mul, Div, Rem, Equal, NotEqual, Less, LessEq, Greater, Gre
 enum Library { Length, ParseInt, ReadFile, Abs, Min, Max, Present, ValueOr, Upper, LowerCase, CharAt, Contains, Trim, Sign, Now, Exists, CreateFile, JsonValid, JsonQuote };
 struct Args {
     int dst, a, b, mode;
-    unsigned long imm;
+    __UINT64_TYPE__ imm;
     const char* path;
     int line, col;
 };
 struct Cell {
-    unsigned long bits, end;
+    __UINT64_TYPE__ bits, end;
     struct Block* heap;
     Cell* ref;
     int kind, failed;

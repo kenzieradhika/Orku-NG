@@ -11,7 +11,7 @@ struct Bytes {
         while(n>=128){byte((n&127)|128);n>>=7;}
         byte(n);
     }
-    void number(long n){
+    void number(int64_t n){
         for(;;){
             int b=n&127;n>>=7;
             if((n==0&&b<64)||(n==-1&&b>=64)){byte(b);return;}
@@ -23,7 +23,7 @@ struct Bytes {
     void op(int b,int arg){byte(b);u(arg);}
     void get(int slot){op(0x20,slot);}
     void put(int slot){op(0x21,slot);}
-    void constant(long n){byte(0x42);number(n);}
+    void constant(int64_t n){byte(0x42);number(n);}
     void call(int id){op(0x10,id);}
 };
 enum Host { LiteralText, Concat, Render, Output, Multiply, Fault, Quit, Size, Up, Down, At, Has, Strip, New, Append, Lookup, Replace, LengthOf, Default, Checked, Ask, Parse, File, Succeeded, Count };
@@ -120,7 +120,7 @@ struct Module {
             case JumpTo:branch(false);break;
             case IfZero:b.get(a);b.byte(0x50);branch(true);break;
             case Literal:
-                b.constant(long(x.imm));save(m);break;
+                b.constant(int64_t(x.imm));save(m);break;
             case Text:
                 b.constant(data.size());b.constant(ins.text.size());b.call(LiteralText);
                 data+=ins.text;save(String);break;

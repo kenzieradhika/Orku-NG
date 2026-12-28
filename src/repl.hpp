@@ -1,6 +1,10 @@
 #pragma once
 #include "engine.hpp"
+#ifdef _WIN32
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
 
 string inspectValue(const Value& v,Token at,bool nested=false){
     if(v.variant) return v.str;
@@ -38,7 +42,9 @@ string inspectValue(const Value& v,Token at,bool nested=false){
 
 // Only definitions survive as syntax. Never replay old statements or their I/O.
 struct Session {
+#ifndef ORKU_PORTABLE
     web::App app;
+#endif
     Node definitions{"root"};
     Env types,values;
 
@@ -56,7 +62,9 @@ struct Session {
             else next.kids.push_back(node);
         }
         Engine engine;
+#ifndef ORKU_PORTABLE
         engine.app=app;
+#endif
         // A generic function may receive its first arguments in a later entry.
         engine.check(next,true);
         if(definition){
@@ -75,7 +83,9 @@ struct Session {
             engine.checking=false;
             engine.exec(input,live);
         }
+#ifndef ORKU_PORTABLE
         app=move(engine.app);
+#endif
         types=move(checked);
         values=move(live);
     }
@@ -97,7 +107,11 @@ bool incomplete(const vector<Token>& tokens){
 
 int repl(){
     Session session;
+#ifdef _WIN32
+    bool terminal=_isatty(0);
+#else
     bool terminal=isatty(STDIN_FILENO);
+#endif
     string source,line;
     if(terminal) cout<<"Orku REPL  |  :help untuk bantuan\n";
     while(true){

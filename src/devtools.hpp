@@ -1,7 +1,9 @@
 #pragma once
 #include "project.hpp"
 #include "repl.hpp"
+#ifndef ORKU_PORTABLE
 #include <sys/wait.h>
+#endif
 
 namespace dev {
 inline void diagnostic(const string& path,const Error& e){
@@ -149,6 +151,7 @@ inline void doc(const Node& root,const string& source){
     }
 }
 
+#ifndef ORKU_PORTABLE
 inline int runChild(const fs::path& file,bool quiet){
     cout.flush();cerr.flush();
     auto pid=fork();
@@ -198,6 +201,7 @@ inline int bench(fs::path target,int runs){
         <<(elapsed[(runs-1)/2]+elapsed[runs/2])/2<<" max="<<elapsed.back()<<'\n';
     return 0;
 }
+#endif
 }
 
 namespace dev {

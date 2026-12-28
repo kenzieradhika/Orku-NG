@@ -61,11 +61,11 @@ inline void optimize(Program& p){
             if(ins.op==Binary&&x.mode<Span&&known.count(x.a)&&known.count(x.b)){
                 try{
                     auto val=binary({symbols[x.mode]},known.at(x.a),known.at(x.b),false);
-                    ins.op=Literal;x.a=x.b=-1;x.mode=kindOf(val.type);x.imm=(unsigned long)val.n;
+                    ins.op=Literal;x.a=x.b=-1;x.mode=kindOf(val.type);x.imm=(uint64_t)val.n;
                 }catch(const Error&){ /* preserve runtime trap and its source location */ }
             }
             if(ins.op==Literal&&(x.mode==I64||x.mode==Bool))
-                known.emplace(x.dst,Value(x.mode==Bool?"Bool":"Int",long(x.imm)));
+                known.emplace(x.dst,Value(x.mode==Bool?"Bool":"Int",int64_t(x.imm)));
             if(ins.op==IfZero&&known.count(x.a)){
                 if(!known.at(x.a).n){ins.op=JumpTo;x.a=-1;}
                 else {ins.op=Label;ins.target=0;}

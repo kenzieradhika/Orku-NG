@@ -1,7 +1,7 @@
 #pragma once
 // Shared by the interpreter and freestanding runtime. Strings are UTF-8.
 namespace corelib {
-using Size=unsigned long;
+using Size=__SIZE_TYPE__;
 inline bool space(char c){return c==' '||c=='\t'||c=='\n'||c=='\r';}
 inline char changeCase(char c,bool upper){
     if(upper&&c>='a'&&c<='z') return c-32;

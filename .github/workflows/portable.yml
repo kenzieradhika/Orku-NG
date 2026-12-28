@@ -1,0 +1,48 @@
+name: Portable Core
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'runtime/**'
+      - 'tests/**'
+      - 'tools/run-wasm.mjs'
+      - '.github/workflows/portable.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            arch: ARM64
+          - os: windows-2022
+            arch: X64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify runner architecture
+        shell: bash
+        run: test "$RUNNER_ARCH" = "${{ matrix.arch }}"
+      - name: Build and run on ARM64
+        if: runner.os == 'Linux'
+        run: |
+          g++ --version
+          g++ -std=c++20 -O2 -Wall -Wextra -pthread -DORKU_PORTABLE src/main.cpp -o orku-portable
+          python3 tests/portable.py ./orku-portable
+      - name: Build and run on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:Path = "C:\msys64\ucrt64\bin;C:\mingw64\bin;$env:Path"
+          g++ --version
+          g++ -std=c++20 -O2 -Wall -Wextra -pthread -static -DORKU_PORTABLE src/main.cpp -o orku-portable.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/portable.py .\orku-portable.exe

@@ -50,7 +50,7 @@ struct Lower {
     int slot(){return fn.slots++;}
     int label(){return ++labels;}
     int emit(Op op,Token t={},int dst=-1,int a=-1,int b=-1,int mode=0,
-             unsigned long imm=0,int target=0,string text={}){
+             uint64_t imm=0,int target=0,string text={}){
         fn.code.push_back({op,{dst,a,b,mode,imm,nullptr,t.line,t.col},target,move(text)});
         return dst;
     }
@@ -59,7 +59,7 @@ struct Lower {
     string type(const Node& a){return engine.inferred.at(key).at(&a);}
     int literal(Token t,string ty,bool neg=false){
         auto v=numeric(t,ty,neg);
-        auto bits=v.type=="Float"?bit_cast<unsigned long>(v.real):(unsigned long)v.n;
+        auto bits=v.type=="Float"?bit_cast<uint64_t>(v.real):(uint64_t)v.n;
         return emit(Literal,t,slot(),-1,-1,kindOf(v.type),bits);
     }
     int stringLit(Token t){

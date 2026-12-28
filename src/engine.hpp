@@ -1,10 +1,13 @@
 #pragma once
 #include "value.hpp"
 #include "library.hpp"
+#include "json.hpp"
+#ifndef ORKU_PORTABLE
 #include "http.hpp"
 #include "sqlite.hpp"
 #include "remote_db.hpp"
 #include "web.hpp"
+#endif
 #include <future>
 #include <functional>
 #include <mutex>
@@ -17,7 +20,9 @@ struct Jump { string kind; };
 struct Exit {int status;};
 
 struct Engine {
+#ifndef ORKU_PORTABLE
     web::App app;
+#endif
     function<void(const Node&,const Env&,const vector<string>&)> beforeStatement;
     map<string,const Node*> functions,records;
     set<string> modules,active,called;
@@ -96,6 +101,7 @@ struct Engine {
         }
         return {"String",0,r};
     }
+#ifndef ORKU_PORTABLE
     Value registerWeb(const Node& call,Env& env,bool filter,bool socket){
         Token t=call.t;
         require(call.kids.size()==(filter?2u:socket?3u:4u),t,"Jumlah argumen salah");
@@ -170,7 +176,9 @@ struct Engine {
         }
         fail(t,"E101","Operasi web tidak dikenal");
     }
+#endif
     Value builtin(string name,Token t,const vector<Value>& args){
+#ifndef ORKU_PORTABLE
         if(name.starts_with("postgres.")||name.starts_with("mysql.")) return remote_db::call(name,args,t,checking);
         if(name.starts_with("web.")) return webCall(name,t,args);
         if(name=="sqlite.belongsTo"||name=="sqlite.hasMany"||name=="sqlite.manyToMany")
@@ -178,6 +186,7 @@ struct Engine {
         if(name=="sqlite.find"||name=="sqlite.rows"||name=="sqlite.update"||name=="sqlite.delete")
             return db::mapped(name,args,t,checking,records,enums);
         if(name.starts_with("sqlite.")) return db::call(name,args,t,checking);
+#endif
         if(name=="json.encode"){
             require(args.size()==1&&args[0].type!="Unit"&&args[0].type!="Range"&&args[0].type!="Duration",t);
             return Value("String",0,checking?"":structured::encode(args[0],t));
@@ -187,6 +196,7 @@ struct Engine {
             if(checking) return Value("Option["+args[1].type+"]");
             return structured::Decoder(args[0].str,records,enums).decode(args[1].type);
         }
+#ifndef ORKU_PORTABLE
         if(name=="http.get"||name=="http.serve"){
             require(args.size()==2&&args[0].type=="Int"&&args[1].type=="String",t);
             bool server=name=="http.serve";
@@ -199,6 +209,7 @@ struct Engine {
             }
             return v;
         }
+#endif
         if(operations.count(name)) return libraryCall(operations.at(name),args,t,checking);
         if(name!="math.min"&&name!="math.max"&&name!="math.abs"&&name!="file.read"&&name!="len"&&name!="int")
             fail(t,"E101","Fungsi tidak ditemukan "+name);
@@ -424,8 +435,10 @@ struct Engine {
             if(!allowResult&&fallible(a)) fail(t,"E200","Result perlu disimpan");
             auto name=callee(a[0]);
             auto f=functions.count(name)?functions.at(name):nullptr;
+#ifndef ORKU_PORTABLE
             if(name=="web.route"||name=="web.before"||name=="web.socket")
                 return registerWeb(a,env,name=="web.before",name=="web.socket");
+#endif
             if(name=="none"){
                 require(a.kids.size()==1&&optionalType(expected),t,"none() perlu tipe Option[T]");
                 return Value(expected);
@@ -699,6 +712,10 @@ struct Engine {
             if(!names.insert(s).second||integers.count(s)||primitives.count(s)) fail(a.t,"E102","Nama duplikat");
             if(a.op=="use"){
                 if(s!="file"&&s!="math"&&s!="string"&&s!="time"&&s!="json"&&s!="sqlite"&&s!="mysql"&&s!="postgres"&&s!="web"&&s!="http") fail(a.t,"E101","Modul tidak ditemukan");
+#ifdef ORKU_PORTABLE
+                if(s=="web"||s=="http"||s=="mysql"||s=="postgres"||s=="sqlite")
+                    fail(a.t,"E022","Modul "+s+" belum tersedia di CLI portabel");
+#endif
                 modules.insert(s);
             }else if(a.op=="type"){
                 records[s]=&a;

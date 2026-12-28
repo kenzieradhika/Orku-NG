@@ -23,6 +23,8 @@ Total Rp20000
 
 ## Fitur pengembangan
 
+[CLI portabel](docs/Portable.md) menyediakan profil C++20 tanpa OpenSSL untuk interpreter dan compiler Wasm. Jalankan `make test-portable` untuk menguji host saat ini.
+
 [WebAssembly alpha.9.1](docs/WebAssembly.md) mendukung Float, list, struct, enum, Option dan input interaktif. Coba `./orku build --target wasm examples/wasm.ork -o build/kuadrat.wasm` lalu `node tools/run-wasm.mjs build/kuadrat.wasm`. Uji dengan `make test-wasm`.
 
 [HTTPS dan WebSocket](docs/Transport.md) mencakup contoh autentikasi bearer dengan token dari variabel lingkungan. Untuk membangun CLI siapkan juga OpenSSL 3, pkg-config dan dependensi statis OpenSSL. Pada Debian 13 gunakan `libssl-dev`, `pkg-config`, `zlib1g-dev` dan `libzstd-dev`. Perintah `make test` memakai executable `openssl` untuk membuat sertifikat sementara.

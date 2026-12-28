@@ -3,7 +3,11 @@
 #include "native_api.hpp"
 #include "corelib.hpp"
 #include <fcntl.h>
+#ifdef _WIN32
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
 
 struct Operation {int op; string result; vector<string> inputs;};
 const map<string,Operation> operations={
@@ -49,20 +53,35 @@ inline Value libraryCall(const Operation& spec,const vector<Value>& args,Token t
     case JsonQuote:
         v.str.resize(6*s.size()+2);
         v.str.resize(corelib::quote(s.data(),s.size(),v.str.data()));break;
+#ifdef _WIN32
+    case Exists:v.n=s.find('\0')==string::npos&&_access(s.c_str(),0)==0;break;
+    case CreateFile:{
+        if(s.find('\0')!=string::npos) break;
+        int fd=_open(s.c_str(),_O_CREAT|_O_EXCL|_O_WRONLY|_O_BINARY,0600);
+#else
     case Exists:v.n=s.find('\0')==string::npos&&access(s.c_str(),F_OK)==0;break;
     case CreateFile:{
         if(s.find('\0')!=string::npos) break;
         int fd=open(s.c_str(),O_CREAT|O_EXCL|O_WRONLY,0600);
+#endif
         if(fd<0) break;
         auto& body=args[1].str;
         size_t pos=0;
         while(pos<body.size()){
+#ifdef _WIN32
+            auto k=_write(fd,body.data()+pos,(unsigned)min<size_t>(1<<20,body.size()-pos));
+#else
             auto k=write(fd,body.data()+pos,body.size()-pos);
+#endif
             if(k<0&&errno==EINTR) continue;
             if(k<=0) break;
             pos+=k;
         }
+#ifdef _WIN32
+        v.n=_close(fd)==0&&pos==body.size();break;
+#else
         v.n=close(fd)==0&&pos==body.size();break;
+#endif
     }
     }
     return v;
