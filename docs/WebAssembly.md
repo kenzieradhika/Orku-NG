@@ -28,14 +28,28 @@ const status = await runOrku(await response.arrayBuffer(), line => {
 
 Fungsi menerima byte modul atau WebAssembly.Module yang telah dikompilasi. Setiap pemanggilan membuat instance baru. Nilai akhir adalah 0 atau status `stop`. Kesalahan runtime melempar Error dengan kode Orku tanpa lokasi sumber. Eksekusi program berlangsung sinkron setelah instansiasi. Untuk proses panjang di UI, gunakan worker.
 
-## Cakupan saat ini
+## Input dan berkas
 
-- Int bertanda 64 bit, Bool, String, Duration, perbandingan, interpolasi dan operasi aritmetika dengan pemeriksaan overflow.
-- Fungsi skalar, pemanggilan rekursif, spesialisasi generik skalar, variabel, percabangan, check, loop, times dan each untuk rentang Int inklusif.
-- len pada teks, string.upper, lower, trim, at dan contains serta math.abs, sign, min dan max. Perubahan kapital mengikuti aturan ASCII Orku. Panjang dan indeks teks menghitung titik kode Unicode.
-- Modul mengekspor run dan memory. Impor orku menyediakan tabel teks, keluaran, perkalian terperiksa, kesalahan dan penghentian. Tabel menyimpan setiap teks unik sampai eksekusi selesai. Pemakaian memori dapat meningkat dalam loop yang menghasilkan teks baru.
-- Fitur di luar cakupan mencakup Float, bilangan berukuran khusus, list, record, Option, input, file, penanganan exception, tugas, jaringan dan database. Instruksi yang belum tersedia menghasilkan E021 atau E020 saat build. Batas awal adalah 1024 blok per fungsi.
+Runner Node membaca stdin saat program memanggil `ask`. Jalankan contoh berikut untuk mencoba masukan interaktif.
+
+```sh
+./orku build --target wasm examples/kasir.ork -o build/kasir.wasm
+printf '4\n' | node tools/run-wasm.mjs build/kasir.wasm
+```
+
+Untuk `file.read("config.json")`, tambahkan `--file config.json` setelah nama modul. Opsi ini dapat diulang. Runner menyiapkan isi UTF-8 sebelum eksekusi. Hanya nama yang diberikan persis sama yang tersedia, sekalipun berkas lain ada di direktori kerja. Berkas yang tidak disediakan dapat ditangani lewat `else`. Path yang diberikan lewat CLI tetapi gagal dibaca menghentikan runner sebelum modul mulai.
+
+Untuk pemanggilan melalui JS, argumen ketiga `runOrku` menerima objek dengan fungsi sinkron `ask(prompt)` yang mengembalikan teks atau null saat EOF, dan `files` berupa Map nama ke isi teks.
+
+## Cakupan alpha.9.1
+
+- Int, integer berukuran khusus, Float, Bool, String, Duration, perbandingan dan interpolasi. Operasi Float memakai f64 dengan pemeriksaan pembagi nol dan hasil tidak finit.
+- Fungsi, rekursi, spesialisasi generik, variabel, percabangan, check, loop, times dan each untuk rentang Int inklusif serta list.
+- List, struct, enum dan Option. Saat field atau elemen diubah, runtime menyalin kontainer di sepanjang jalur yang berubah untuk mempertahankan isi salinan lain dan snapshot each.
+- Konversi int, len pada teks dan list, string.upper, lower, trim, at dan contains serta math.abs, sign, min dan max. Perubahan kapital mengikuti aturan ASCII Orku. Panjang dan indeks teks menghitung titik kode Unicode.
+- Modul mengekspor run dan memory. Impor orku menyediakan tabel teks dan kontainer, I/O, sebagian operasi numerik terperiksa, kesalahan dan penghentian. Runtime menyimpan teks unik serta versi kontainer sampai eksekusi selesai. Loop yang berulang kali mengubah list besar dapat memakai banyak memori.
+- Fitur di luar cakupan mencakup wait, exception, tugas, jaringan, database dan operasi berkas selain pembacaan yang disediakan host. Instruksi yang belum tersedia menghasilkan E021 atau E020 saat build. Batas awal adalah 1024 blok per fungsi.
 
 ## Bukti pengujian
 
-Di Node.js 24.24.0 pada Linux x86-64, dari 44 kasus spesifikasi, 21 berjalan dengan keluaran dan status yang diharapkan, 12 ditolak sesuai diagnostik statis dan 11 ditolak karena fitur belum tersedia. Lihat daftar eksplisit di tests/wasm.py. Tes tambahan membandingkan dengan interpreter, termasuk Unicode lebih dari satu halaman memori, rentang hingga Int maksimum, rekursi, overflow, pembagian nol dan stop. Tes juga memeriksa hasil build deterministik dan perlindungan berkas. Browser, runtime WASI dan platform lain belum diverifikasi.
+Di Node.js 24.24.0 pada Linux x86-64, seluruh 44 kasus spesifikasi diuji. 32 program dijalankan dengan keluaran, diagnostik dan status yang diharapkan. 12 program ditolak sesuai diagnostik statis. tests/wasm.py juga membandingkan dengan interpreter, termasuk salinan bertingkat, angka batas, Unicode lebih dari satu halaman memori, rentang hingga Int maksimum, rekursi dan stop. Tes memeriksa hasil build deterministik dan perlindungan berkas. Browser, WASI dan platform lain belum diverifikasi.

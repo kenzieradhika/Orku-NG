@@ -8,8 +8,8 @@ cli = root / 'orku'
 runner = root / 'tools/run-wasm.mjs'
 
 
-def run(*args, status=0, env=None):
-    p = subprocess.run(args, cwd=work, capture_output=True, text=True, timeout=10, env=env)
+def run(*args, status=0, env=None, stdin=""):
+    p = subprocess.run(args, cwd=work, capture_output=True, text=True, timeout=10, env=env, input=stdin)
     assert p.returncode == status, (args, p)
     return p
 
@@ -102,7 +102,7 @@ out -9223372036854775808 % -1
         parity(bad, 1)
 
     previous = target.read_bytes()
-    for unsupported in ['out 3.14', 'a := [1,2]\nout a[0]', 'out ask "?"', 'wait 1ms']:
+    for unsupported in ['wait 1ms', 'raise "stop"']:
         source.write_text(unsupported)
         assert 'E021' in compile_wasm(status=2).stderr
         assert target.read_bytes() == previous
@@ -141,22 +141,67 @@ out 12ms
     parity('use string\nout string.at("🙂", 1)', 1)
     parity('use math\nout math.abs(-9223372036854775808)', 1)
 
+    for name in ['nilai', 'order']:
+        parity((root / f'examples/{name}.ork').read_text())
+    parity("""struct Grup { daftar [Int] }
+a := [Grup { daftar: [2, 3] }]
+b := a
+b[0].daftar[1] = 9
+out a[0].daftar[1]
+out b[0].daftar[1]
+a[0].daftar each n {
+    a[0].daftar[1] = 10
+    out n
+}
+out len(a)
+x: Option[[Int]] := none()
+out present(x)
+x = some([1, 9])
+out valueOr(x, [0])[1]
+out present(x)
+""")
+    parity("""a := 1.5
+b := -2.25
+out a + b
+out a - b
+out a * b
+out a / b
+out -b
+out a >= b
+out a < b
+out a == b
+out a != b
+out 0.00000001
+out 123456789012345678901.0
+out -0.0
+""")
+    parity('out 1.0 / -0.0', 1)
+    parity('a := 1' + '0' * 200 + '.0\nout a * a', 1)
+    parity('n: u64 := 18446744073709551615\nout n\nout n > 2\nout n / 3')
+    parity('n: i8 := -128\nout -n', 1)
+    parity('n: u16 := 0\nout n - 1', 1)
+    parity('x := [[0]]\nx[0][-1] = 5', 1)
+    parity('x := int("+-1")', 1)
+    parity('x := int("9223372036854775808")', 1)
+    parity('x := int("+0008")\nout x')
+
     import json
-    unsupported = {'float', 'copy', 'ask', 'ask-invalid', 'file', 'missing-file',
-                   'list', 'R302', 'R303', 'R305', 'R306'}
     cases = json.loads((root / 'tests/Orku-cases-v0.1.json').read_text())['cases']
     executed = rejected = 0
     for case in cases:
         source.write_text(case['source'])
-        if case['id'] in unsupported:
-            assert compile_wasm(status=2).stderr.startswith('E021 '), case['id']
-        elif (case['diagnostic'] or '').startswith('E'):
+        if (case['diagnostic'] or '').startswith('E'):
             assert compile_wasm(status=2).stderr.startswith(case['diagnostic'] + ' '), case['id']
             rejected += 1
         else:
             compile_wasm()
-            result = run('node', runner, target, status=case['status'])
-            assert result.stdout == case['stdout'] and result.stderr.strip() == (case['diagnostic'] or ''), case['id']
+            flags = []
+            for name, contents in case['files'].items():
+                assert Path(name).name == name
+                (work / name).write_text(contents)
+                flags.extend(['--file', name])
+            result = run('node', runner, target, *flags, status=case['status'], stdin=case['stdin'])
+            assert result.stdout == case['stdout'] and result.stderr.strip() == (case['diagnostic'] or ''), (case['id'], result)
             executed += 1
-    assert executed + rejected + len(unsupported) == len(cases)
-    print(f'Core suite in Wasm: {executed} executed, {rejected} static diagnostics, {len(unsupported)} explicitly unsupported')
+    assert executed + rejected == len(cases)
+    print(f'Core suite in Wasm: {executed} executed, {rejected} static diagnostics')

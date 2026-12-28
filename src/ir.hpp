@@ -128,7 +128,7 @@ struct Lower {
             return emit(Binary,t,slot(),l,r,mathOp(s));
         }
         if(op=="list"||op=="new"){
-            int v=emit(Collection,t,slot(),a.kids.size(),-1,op=="list"?List:Record);
+            int v=emit(Collection,t,slot(),a.kids.size(),-1,op=="list"?List:Record,0,0,type(a));
             for(auto& x:a.kids){
                 int item=expr(op=="list"?x:x[0]);
                 emit(Put,t,v,item,-1,0,op=="list"?0:field(x.t.s));
@@ -148,7 +148,7 @@ struct Lower {
                 args.push_back(expr(a[i]));sig.push_back(type(a[i]));
             }
             if(name=="some"||name=="none"){
-                int option=emit(Collection,t,slot(),args.size(),-1,List);
+                int option=emit(Collection,t,slot(),args.size(),-1,List,0,0,type(a));
                 if(!args.empty()) emit(Put,t,option,args[0]);
                 return option;
             }
