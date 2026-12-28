@@ -1,0 +1,50 @@
+name: Native Orku
+on:
+  push:
+    branches: [main, native/pr-migration]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: orku
+          POSTGRES_PASSWORD: ephemeral_test
+          POSTGRES_DB: orku
+        ports: ["127.0.0.1:15432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U orku"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      mysql:
+        image: mariadb:11
+        env:
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+          MARIADB_USER: orku
+          MARIADB_PASSWORD: ephemeral_test
+          MARIADB_DATABASE: orku
+        ports: ["127.0.0.1:13306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libmariadb3 libpq5 libsqlite3-0 openssl
+      - run: make test vsix
+      - run: make test-live-db
+        env:
+          ORKU_PG_DATABASE: orku
+          ORKU_PG_USER: orku
+          ORKU_PG_PASSWORD: ephemeral_test
+          ORKU_PG_PORT: "15432"
+          ORKU_MY_DATABASE: orku
+          ORKU_MY_USER: orku
+          ORKU_MY_PASSWORD: ephemeral_test
+          ORKU_MY_PORT: "13306"
