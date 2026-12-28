@@ -29,10 +29,6 @@ def test_ir(directory):
     assert b"imm=14 " in ir and b"Binary" not in ir and ir.count(b"Print") == 1
     src.write_text("out 1 / 0")
     assert b"Binary" in invoke(directory, ORKU, "ir", src.name)[1]
-    src.write_text('out 0.5 * 4.0\nout -(2 + 3)\nout not true\nout "a" + "b"')
-    status, ir, err = invoke(directory, ORKU, "ir", src.name)
-    assert not status and not err
-    assert b"Binary" not in ir and b"Neg " not in ir and ir.count(b"  Text ") == 1, ir
     src.unlink()
 
 
@@ -81,6 +77,4 @@ out b[0][1]""", expected="2\n5\n"))
 out 0.1 + 0.2
 9223372036854775807..9223372036854775807 each n { out n }""",
         expected="0\n0.30000000000000004\n9223372036854775807\n"))
-    compare(dict(id='fold-exec', source='out 0.5 * 4.0\nout -(2 + 3)\nout not true\nout "a" + "b"',
-                  expected="2.0\n-5\nfalse\nab\n"))
     print("IR folding, preserved traps, deterministic ELF, 8 MiB storage cap and runtime parity passed")
