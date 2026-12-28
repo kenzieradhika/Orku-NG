@@ -75,6 +75,16 @@ def cli():
         assert invoke(tmp, *args)[0] != 0
         assert dest.is_symlink()
         assert not list(Path(tmp).glob('.orku-*'))
+        source.write_text('out 1 + "a"')
+        status, out, err = invoke(tmp, ORKU, "check", source.name)
+        assert status == 2 and out == b"" and b'out 1 + "a"\n' in err and b"^" in err
+        assert invoke(tmp, ORKU, "--version") == (0, b"orku 0.1.0-alpha.10\n", b"")
+        status, out, err = invoke(tmp, ORKU, "--help")
+        assert status == 0 and b"Usage:" in out and err == b""
+        status, out, err = invoke(tmp, ORKU, "build", source.name, "-o")
+        assert status == 2 and out == b"" and b"Usage:" in err
+        status, out, err = invoke(tmp, ORKU, "ir", source.name, "extra")
+        assert status == 2 and out == b"" and b"Usage:" in err
 
 
 extra = [

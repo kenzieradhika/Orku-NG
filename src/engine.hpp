@@ -1488,6 +1488,18 @@ struct Engine {
             }else if(x.failed) fail(rhs.t,"R306","Operasi gagal");
             if(ptr){if(!checking) *ptr=move(x);}
             else bind(env,t,move(x),op=="const",op=="const");
+        }else if(op=="compound"){
+            Value tmp;
+            auto& ref=target(a[0],env,tmp);
+            string ty=ref.type;
+            auto& rhs=a[1];
+            Value x=eval(rhs,env,ty,true);
+            if(a.kids.size()>2){
+                require(fallible(rhs),t);
+                if((checking||x.failed)&&!scoped(a.kids.back(),env)) fail(t,"E203","Blok else harus keluar");
+            }else if(x.failed) fail(rhs.t,"R306","Operasi gagal");
+            Value val=binary(t,ref,x,checking);
+            if(!checking) ref=move(val);
         }else if(op=="out"){
             auto s=display(eval(a[0],env),t);
             if(!checking&&!(cout<<s<<'\n')) fail(t,"R305","Output gagal");

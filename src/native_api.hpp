@@ -3,7 +3,7 @@
 // runtime entry table. Branches and user calls are lowered by the emitter.
 #define ORKU_OPS(X) \
  X(Enter) X(Leave) X(Literal) X(Text) X(Copy) X(Binary) X(Neg) X(Format) \
- X(Collection) X(Put) X(Get) X(Address) X(Store) X(Read) X(Print) X(Stop) \
+ X(Collection) X(Put) X(Get) X(Address) X(Store) X(Load) X(Read) X(Print) X(Stop) \
  X(Wait) X(Builtin) X(Unhandled) X(Iter) X(Advance) X(InitArgs)
 #define ENUM(name) name,
 enum Op { ORKU_OPS(ENUM) Label, JumpTo, IfZero, IfOk, Call, Ret };
@@ -38,6 +38,7 @@ struct Args {
     int dst, a, b, mode;
     unsigned long imm;
     const char* path;
+    const char* source;
     int line, col, c;
 };
 struct Cell {
@@ -46,4 +47,4 @@ struct Cell {
     Cell* ref;
     int kind, failed;
 };
-static_assert(sizeof(Cell)==40 && sizeof(Args)==48);
+static_assert(sizeof(Cell)==40 && sizeof(Args)==56);

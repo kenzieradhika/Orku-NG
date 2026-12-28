@@ -50,7 +50,7 @@ struct Lower {
     int label(){return ++labels;}
     int emit(Op op,Token t={},int dst=-1,int a=-1,int b=-1,int mode=0,
              unsigned long imm=0,int target=0,string text={}){
-        fn.code.push_back({op,{dst,a,b,mode,imm,nullptr,t.line,t.col,-1},target,move(text)});
+        fn.code.push_back({op,{dst,a,b,mode,imm,nullptr,nullptr,t.line,t.col,-1},target,move(text)});
         return dst;
     }
     void jump(Op op,int target,int value=-1){emit(op,{},-1,value,-1,0,0,target);}
@@ -208,6 +208,19 @@ struct Lower {
         if(op=="fn"||op=="type"||op=="use") return;
         if(op=="block"||op=="root"){
             for(auto& x:a.kids) stmt(x);
+        }else if(op=="compound"){
+            int addr=access(a[0],true);
+            int old=emit(Load,t,slot(),addr);
+            auto& rhs=a[1];
+            int x=expr(rhs);
+            if(engine.fallible(rhs)){
+                int ok=label();jump(IfOk,ok,x);
+                if(a.kids.size()>2) scoped(a.kids[2]);
+                else emit(Unhandled,rhs.t);
+                mark(ok);
+            }
+            int val=emit(Binary,t,slot(),old,x,mathOp(t.s));
+            emit(Store,t,addr,val);
         }else if(op=="var"||op=="const"||op=="set"){
             bool set=op=="set";
             int dest=set?access(a[0],true):slot();

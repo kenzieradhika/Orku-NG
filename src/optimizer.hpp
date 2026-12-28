@@ -33,11 +33,38 @@ inline void optimize(Program& p){
             if(ins.op==Binary&&x.mode<Span&&known.count(x.a)&&known.count(x.b)){
                 try{
                     auto val=binary({symbols[x.mode]},known.at(x.a),known.at(x.b),false);
-                    ins.op=Literal;x.a=x.b=-1;x.mode=kindOf(val.type);x.imm=(unsigned long)val.n;
+                    if(val.type=="String"){
+                        ins.op=Text;x.a=val.str.size();x.b=-1;x.mode=0;x.imm=0;
+                        ins.text=move(val.str);
+                    }else if(val.type=="Float"){
+                        ins.op=Literal;x.a=x.b=-1;x.mode=Float;x.imm=bit_cast<unsigned long>(val.real);
+                    }else{
+                        ins.op=Literal;x.a=x.b=-1;x.mode=kindOf(val.type);x.imm=(unsigned long)val.n;
+                    }
                 }catch(const Error&){ /* preserve runtime trap and its source location */ }
             }
-            if(ins.op==Literal&&(x.mode==I64||x.mode==Bool))
-                known.emplace(x.dst,Value(x.mode==Bool?"Bool":"Int",long(x.imm)));
+            if(ins.op==Neg&&known.count(x.a)){
+                try{
+                    auto a=known.at(x.a);Value val;
+                    if(a.type=="Bool") val=Value("Bool",!a.n);
+                    else if(a.type=="Float"){
+                        double d=-a.real;
+                        if(!isfinite(d)) throw Error{{},"R302","Float tidak finit"};
+                        val=Value("Float");val.real=d;
+                    }else if(a.type=="Int") val=checked({},a.type,-a.n);
+                    else goto noNeg;
+                    ins.op=Literal;x.a=-1;x.mode=kindOf(val.type);
+                    x.imm=val.type=="Float"?bit_cast<unsigned long>(val.real):(unsigned long)val.n;
+                }catch(const Error&){ /* preserve runtime trap and its source location */ }
+            }
+            noNeg:
+            if(ins.op==Literal&&(x.mode==I64||x.mode==Bool||x.mode==Float)){
+                Value v(x.mode==Float?"Float":x.mode==Bool?"Bool":"Int");
+                if(x.mode==Float) v.real=bit_cast<double>(x.imm);
+                else v.n=(Wide)long(x.imm);
+                known.emplace(x.dst,move(v));
+            }
+            if(ins.op==Text) known.emplace(x.dst,Value("String",0,ins.text));
             if(ins.op==IfZero&&known.count(x.a)){
                 if(!known.at(x.a).n){ins.op=JumpTo;x.a=-1;}
                 else {ins.op=Label;ins.target=0;}
@@ -64,7 +91,8 @@ inline void optimize(Program& p){
         vector<Ins> kept;
         for(size_t i=0;i<code.size();i++){
             auto& ins=code[i];
-            if(!live[i]||(ins.op==Literal&&!read.count(ins.x.dst))||(ins.op==Label&&!ins.target)) continue;
+            if(!live[i]||((ins.op==Literal||ins.op==Text)&&!read.count(ins.x.dst))||
+               (ins.op==Label&&!ins.target)) continue;
             kept.push_back(move(ins));
         }
         code=move(kept);

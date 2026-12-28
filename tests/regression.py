@@ -563,6 +563,73 @@ out file.exists("x.txt")''', 'true\n')
 add('os-chdir-fail', '''use os
 ok := os.chdir("no-such-dir")''', '', 1, 'R306')
 
+add('compound-assign', '''type R { n Int }
+type Box { items [Int] }
+x := 1
+x += 2
+x *= 3
+x -= 1
+x /= 2
+x %= 3
+out x
+s := "a"
+s += "b"
+s += "c"
+out s
+f := 1.5
+f += 0.25
+f *= 2.0
+out f
+r := R { n: 4 }
+r.n += 5
+out r.n
+b := Box { items: [1, 2, 3] }
+b.items[1] += 10
+out b.items[1]
+c := b
+c.items[2] += 5
+out b.items[2]
+out c.items[2]
+n := 1
+n += int("4") else {
+    out "fail"
+    stop 1
+}
+out n''', '1\nabc\n3.5\n9\n12\n3\n8\n5\n')
+add('compound-else-fail', '''x := 1
+x += int("bad") else {
+    out "gagal"
+    stop 3
+}
+out x''', 'gagal\n', 3)
+add('compound-unhandled', '''x := 1
+x += int("bad")''', '', 1, 'R306')
+add('compound-const', '''K :: 1
+K += 1''', '', 2, 'E103')
+add('compound-type', '''x := 1
+x += 1.0''', '', 2, 'E200')
+
+add('compound-order', '''type Box { xs [Int] }
+step(i: Int) -> {
+    out i
+    give i
+}
+b := Box { xs: [10, 20] }
+b.xs[step(1)] += 5
+out b.xs[0]
+out b.xs[1]''', '1\n10\n25\n')
+add('compound-else-visible', '''x := 1
+x += int("bad") else {
+    out x
+    stop 3
+}
+out x''', '1\n', 3)
+add('compound-else-missing-stop', '''x := 1
+x += int("bad") else {
+    out x
+}''', '', 2, 'E203')
+add('error-caret-crlf', '\ufeffx := 1\r\nout\tx / 0\r\n', '', 1, 'R301')
+
 if __name__ == "__main__":
     results = [test(c, m) for c in cases for m in ('check', 'run')]
     print(f'{sum(results)}/{len(results)} extra checks passed ({len(cases)} programs)')

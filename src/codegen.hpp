@@ -60,14 +60,14 @@ struct X64 {
             if(op==Advance){bytes({0x48,0x85,0xc0,0x0f,0x84});branch(fn,ins.target);}
         }
     }
-    void generate(const Program& p,const string& source,ostream& out){
+    void generate(const Program& p,const string& path,const string& source,ostream& out){
         image.resize(runtime);
         image.insert(image.end(),_binary_build_runtime_bin_start,_binary_build_runtime_bin_end);
         size_t entry=image.size();
         bytes({0x48,0x89,0xe7,0xe8}); // mov rdi,rsp ; save process argc/argv
         append(0);patch(image.size()-4,runtime+5*InitArgs);
         bytes({0x45,0x31,0xe4}); // xor r12d,r12d
-        Ins start{Enter,{-1,0,0,0,(unsigned long)p.at(0).slots,nullptr,1,1,-1},0,{}};
+        Ins start{Enter,{-1,0,0,0,(unsigned long)p.at(0).slots,nullptr,nullptr,1,1,-1},0,{}};
         primitive(Enter,start);
         bytes({0x49,0x89,0xc4});
         for(fn=0;fn<int(p.size());++fn){
@@ -78,10 +78,13 @@ struct X64 {
         for(auto fix:fixes) patch(fix.offset,labels.at({fix.fn,fix.label}));
         size_t ro=(image.size()+4095)&~size_t(4095);
         image.resize(ro);
+        image.insert(image.end(),path.begin(),path.end());bytes({0});
+        size_t sourceAt=image.size();
         image.insert(image.end(),source.begin(),source.end());bytes({0});
         for(auto& [at,ins]:constants){
             Args x=ins.x;
             x.path=reinterpret_cast<const char*>(base+ro);
+            x.source=reinterpret_cast<const char*>(base+sourceAt);
             if(ins.op==Text){
                 x.imm=base+image.size();
                 image.insert(image.end(),ins.text.begin(),ins.text.end());

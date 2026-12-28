@@ -56,7 +56,8 @@ vector<Token> lex(string s){
             ++line; col=1;
             if(ts.empty()||(!nesting.empty()&&nesting.back()!='{')) continue;
             auto p=ts.back().s;
-            if(p=="\n"||p=="{"||p==","||p=="."||priority.count(p)||p=="="||p==":="||p=="::"||p=="=>"||p=="->"||p==":"||p=="not") continue;
+            if(p=="\n"||p=="{"||p==","||p=="."||priority.count(p)||p=="="||p==":="||p=="::"||p=="=>"||p=="->"||p==":"||p=="not"||
+               p=="+="||p=="-="||p=="*="||p=="/="||p=="%=") continue;
             t.s="\n"; ts.push_back(t); continue;
         }
         if(c==' '||c=='\t'){++col;continue;}
@@ -82,7 +83,7 @@ vector<Token> lex(string s){
             if(i==s.size()) fail(t,"E001","String belum ditutup");
             ++i;
         } else {
-            static const set<string> pairs={":=","::","->","=>","|>","..","==","!=","<=",">="};
+            static const set<string> pairs={":=","::","->","=>","|>","..","==","!=","<=",">=","+=","-=","*=","/=","%="};
             if(pairs.count(s.substr(start,2))) ++i;
             else if(string("{}[](),.:=+-*/%<>").find(c)==string::npos) fail(t,"E001","Karakter tidak dikenal");
             if(c=='{'||c=='('||c=='[') nesting.push_back(c);
@@ -259,6 +260,14 @@ struct Parser {
             if(a.op=="var"&&isupper(a.t.s[0])) fail(t,"E010","Nama variabel harus dimulai huruf kecil atau _");
         }else{
             auto x=expr();
+            static const map<string,string> compound={{"+=","+"},{"-=","-"},{"*=","*"},{"/=","/"},{"%=","%"}};
+            auto ci=compound.find(peek().s);
+            if(ci!=compound.end()){
+                Token opTok=take();
+                Node c("compound",Token{ci->second,opTok.line,opTok.col},{x,expr()});
+                if(eat("else")) c.kids.push_back(block());
+                return c;
+            }
             if(eat("each")){auto id=name();return Node("each",id,{x,block()});}
             if(eat("times")) return Node("times",t,{x,block()});
             if(!eat("=")){

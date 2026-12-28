@@ -17,7 +17,7 @@ struct Staging {
     }
 };
 
-inline void buildNative(const Program& program,fs::path source,fs::path dest){
+inline void buildNative(const Program& program,fs::path source,const string& text,fs::path dest){
     if(dest.empty()){
         if(source.extension()!=".ork") throw runtime_error("Gunakan sumber .ork atau tentukan -o");
         dest=source;
@@ -43,7 +43,7 @@ inline void buildNative(const Program& program,fs::path source,fs::path dest){
     ofstream output;
     output.exceptions(ios::badbit|ios::failbit);
     output.open(exe,ios::binary);
-    X64{}.generate(program,source.string(),output);
+    X64{}.generate(program,source.string(),text,output);
     output<<marker;
     output.close();
     fs::permissions(exe,fs::perms::owner_exec,fs::perm_options::add);

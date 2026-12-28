@@ -1,6 +1,6 @@
 # Orku NG
 
-**0.1.0-alpha.9** · Implementasi awal Orku Core untuk Linux
+**0.1.0-alpha.10** · Implementasi awal Orku Core untuk Linux
 
 Orku membaca program `.ork` tanpa PHP. Tulis skrip langsung di tingkat berkas, beri anotasi tipe saat diperlukan, dan periksa program sebelum menjalankannya.
 
@@ -65,7 +65,7 @@ Hasilnya ELF statis untuk arsitektur Linux host. Salin executable ke mesin Linux
 
 ## Fitur awal
 
-- Variabel `:=`, konstanta `::`, anotasi tipe, aritmetika dengan pemeriksaan overflow.
+- Variabel `:=`, konstanta `::`, penugasan gabungan `+=`, `-=`, `*=`, `/=`, `%=` (termasuk field dan elemen list, penggabungan String, serta `else` untuk ruas kanan yang bisa gagal), anotasi tipe, aritmetika dengan pemeriksaan overflow.
 - Fungsi `->`, `give`, rekursi bertipe, pipeline, interpolasi, dan input.
 - `when`, `otherwise`, `check`, `times`, `each`, `loop`, `break`, dan `next`.
 - List, record, rentang inklusif, durasi, `len`, `int`, `str`, modul `math` dan `file`.
@@ -77,7 +77,7 @@ Hasilnya ELF statis untuk arsitektur Linux host. Salin executable ke mesin Linux
 - Modul `path`: `join`, `dirname`, `basename`, `ext`, `isAbs` (gaya POSIX).
 - Modul `os`: `env`, `cwd`, `args`, `setEnv`, `unsetEnv`, `chdir`. Modul `random`: `seed`, `bool`, `int` (Result), `float`. Modul `hex`: `encode`, `decode` (Result).
 - Modul `base64`: `encode`, `decode` (Result). Modul `url`: `encode`, `decode` (Result).
-- Diagnostik dengan kode, lokasi sumber dan pesan bahasa Indonesia.
+- Diagnostik dengan kode, lokasi sumber, baris sumber dan penanda `^` (interpreter dan native) serta pesan bahasa Indonesia. CLI menyediakan `--help`/`-h` dan `--version`/`-V`, dan menolak kombinasi argumen yang tidak didukung.
 
 ## Cara kerja dan batasan
 
@@ -86,7 +86,7 @@ Hasilnya ELF statis untuk arsitektur Linux host. Salin executable ke mesin Linux
 ### Jalur kompilasi
 
 1. [Orku IR](src/ir.hpp) menurunkan AST yang sudah diperiksa ke operasi slot, label, lompatan, dan panggilan. Fungsi generik mendapat versi terpisah untuk setiap kombinasi tipe yang dipakai.
-2. [Optimizer](src/optimizer.hpp) melipat operasi konstan Int dan Bool yang aman, menyederhanakan cabang konstan, membuang blok yang tidak terjangkau dan literal yang tidak dipakai. Operasi yang akan gagal tetap dieksekusi pada titik asal jika jalur itu diambil.
+2. [Optimizer](src/optimizer.hpp) melipat operasi konstan Int, Bool, Float, String, dan negasi yang aman, menyederhanakan cabang konstan, membuang blok yang tidak terjangkau dan literal/teks yang tidak dipakai. Operasi yang akan gagal tetap dieksekusi pada titik asal jika jalur itu diambil.
 3. [Emitter x86-64](src/codegen.hpp) menulis instruksi mesin untuk cabang dan panggilan serta menyelesaikan alamat relatif. Ia menulis header ELF64, kode, data hanya baca, dan penanda stack non-eksekutabel. Target saat ini ELF statis dengan alamat tetap. Operasi nilai memakai panggilan langsung ke primitif runtime Orku.
 4. [Runtime](src/native_runtime.cpp) memakai syscall Linux langsung untuk I/O, waktu dan memori. Setiap fungsi mempunyai frame privat. String, record, dan list memakai blok dengan penghitung referensi. Penulisan ke koleksi yang dibagi menyalin bagian yang diubah. Slot dilepas saat ditimpa atau ketika fungsi kembali. Linux mengambil kembali sisa alokasi ketika proses keluar.
 
@@ -108,9 +108,9 @@ Implementasi alpha memiliki batas kedalaman evaluasi dan menyalin scope serta ko
 make test
 ```
 
-[44 kasus spesifikasi](tests/Orku-cases-v0.1.json) dan [93 regresi](tests/regression.py) masing-masing diperiksa dalam dua mode. Harness memakai direktori sementara, membandingkan stdout dan status, serta memeriksa kode diagnostik jika ada.
+[44 kasus spesifikasi](tests/Orku-cases-v0.1.json) dan [102 regresi](tests/regression.py) masing-masing diperiksa dalam dua mode. Harness memakai direktori sementara, membandingkan stdout dan status, serta memeriksa kode diagnostik jika ada.
 
-[Tes native](tests/native.py) memeriksa 126 program statis valid dan 19 program yang ditolak. Setiap program valid dipindahkan ke direktori terpisah, diperiksa dengan readelf dan dijalankan dengan PATH kosong setelah sumber dihapus. Harness membandingkan stdout, stderr dan status keluar dengan interpreter serta memastikan program yang gagal pemeriksaan statis tidak membuat executable.
+[Tes native](tests/native.py) memeriksa 132 program statis valid dan 22 program yang ditolak. Setiap program valid dipindahkan ke direktori terpisah, diperiksa dengan readelf dan dijalankan dengan PATH kosong setelah sumber dihapus. Harness membandingkan stdout, stderr dan status keluar dengan interpreter serta memastikan program yang gagal pemeriksaan statis tidak membuat executable.
 
 [Regresi backend](tests/backend.py) juga menguji IR, build deterministik untuk input dan nama sumber yang sama, batas ruang alamat 8 MiB, representasi desimal, salinan bertingkat dan pembacaan UTF-8 lintas blok. Semua build dalam uji paritas native memakai PATH kosong.
 

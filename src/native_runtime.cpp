@@ -43,6 +43,24 @@ static void logNum(U n){char b[32];writeAll(2,b,decimal(b,n));}
 [[noreturn]] static void error(D* d,const char* code,const char* msg,const char* suffix=""){
     logText(code);logText("  ");logText(d->path);logText(":");logNum(d->line);
     logText(":");logNum(d->col);logText("  ");logText(msg);logText(suffix);logText("\n");
+    const char* src=d->source;
+    if(src&&d->line>0&&d->col>0){
+        const char* p=src;
+        long line=1;
+        while(line<d->line&&*p){if(*p++=='\n') ++line;}
+        if(line==d->line&&*p){
+            U n=0;
+            while(p[n]&&p[n]!='\n') ++n;
+            U shown=n;
+            if(shown&&p[shown-1]=='\r') --shown;
+            U caret=U(d->col-1);
+            if(caret>shown) caret=shown;
+            if(shown>240){if(caret>240) caret=240;shown=240;}
+            writeAll(2,p,shown);writeAll(2,"\n",1);
+            for(U i=0;i<caret;i++) writeAll(2,(i<shown&&p[i]=='\t')?"\t":" ",1);
+            writeAll(2,"^\n",2);
+        }
+    }
     quit(*code=='E'?2:1);
 }
 
@@ -143,6 +161,11 @@ OP(Address){
     V addr{};addr.ref=v;replace(f[d->dst],addr);
 }
 OP(Store){copy(*f[d->dst].ref,f[d->a]);}
+OP(Load){
+    V* p=f[d->a].ref;
+    if(!p) error(d,"E200","Alamat tidak sah");
+    copy(f[d->dst],*p);
+}
 static I integer(V v){return v.kind>100?I(v.bits):I(long(v.bits));}
 static const char* typeName(int k){
     switch(k){
