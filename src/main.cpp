@@ -1,42 +1,66 @@
-#include "build.hpp"
-#include "repl.hpp"
-#include "project.hpp"
+#include "devtools.hpp"
 
+static int usage(int status){
+    auto& out=status?cerr:cout;
+    out<<"Usage: orku --version | --help | repl\n"
+          "       orku init | add name.ork | install\n"
+          "       orku pack name.ork 1.2.3 --registry dir\n"
+          "       orku add name@1.2.3 --registry dir | list --registry dir\n"
+          "       orku (run|check|ir|lint|doc|debug) main.ork\n"
+          "       orku check --stdin main.ork\n"
+          "       orku build main.ork [-o target]\n"
+          "       orku fmt [--check|--write] main.ork\n"
+          "       orku test [file.ork|directory]\n"
+          "       orku bench main.ork [--runs 1..1000]\n";
+    return status;
+}
 int main(int argc,char** argv){
-    if(argc==2&&string(argv[1])=="--version"){
-        cout<<"orku 0.1.0-alpha.6-dev\n";return 0;
-    }
-    if(argc==2&&string(argv[1])=="repl") return repl();
-    if(argc>=2&&(string(argv[1])=="init"||string(argv[1])=="add"||string(argv[1])=="install")){
-        try{return project::command(argv[1],argc,argv);}
-        catch(const Error& e){cerr<<e.code<<"  "<<e.message<<'\n';return 2;}
-        catch(const exception& e){cerr<<e.what()<<'\n';return 2;}
-    }
-    bool dump=argc==3&&string(argv[1])=="ir";
-    bool build=argc>=3&&string(argv[1])=="build";
-    if(!dump&&!(build&&(argc==3||(argc==5&&string(argv[3])=="-o"&&argv[4][0])))&&
-       !(argc==3&&(string(argv[1])=="run"||string(argv[1])=="check"))){
-        cerr<<"Usage: orku init | add name.ork | install\n       orku repl\n       orku (run|check|ir) main.ork\n       orku build main.ork [-o target]\n";return 2;
-    }
+    string cmd=argc>1?argv[1]:"",path=argc>2?argv[2]:"";
+    if(argc==2&&cmd=="--version"){cout<<"orku 0.1.0-alpha.7-dev\n";return 0;}
+    if(argc==2&&cmd=="--help") return usage(0);
+    if(argc==2&&cmd=="repl") return repl();
     try{
-        ifstream input(argv[2],ios::binary);
-        if(!input){cerr<<"Gagal membuka "<<argv[2]<<'\n';return 2;}
-        string source((istreambuf_iterator<char>(input)),{});
-        auto root=project::Loader{}.load(argv[2],source);
+        if(cmd=="init"||cmd=="add"||cmd=="install"||cmd=="pack"||cmd=="list") return project::command(cmd,argc,argv);
+        if(cmd=="test"&&argc<=3) return dev::test(argc==2?"tests":path);
+        if(cmd=="fmt"){
+            if(argc==3) return dev::fmt(path,"");
+            if(argc!=4||(path!="--write"&&path!="--check")) return usage(2);
+            auto flag=path;path=argv[3];
+            return dev::fmt(path,flag);
+        }
+        if(cmd=="bench"){
+            if(argc!=3&&!(argc==5&&string(argv[3])=="--runs")) return usage(2);
+            return dev::bench(path,argc==5?dev::positive(argv[4],1000):5);
+        }
+        bool fromStdin=cmd=="check"&&argc==4&&path=="--stdin";
+        bool build=cmd=="build";
+        if(fromStdin) path=argv[3];
+        else if(build){
+            if(argc!=3&&!(argc==5&&string(argv[3])=="-o"&&argv[4][0])) return usage(2);
+        }else if(argc!=3||!set<string>{"check","run","ir","doc","lint","debug"}.count(cmd)){
+            return usage(2);
+        }
+        string source=fromStdin?string(istreambuf_iterator<char>(cin),{}):project::read(path);
+        auto root=project::Loader{}.load(path,source);
         Engine engine;
         engine.check(root);
-        if(build||dump){
+        if(cmd=="check") return 0;
+        if(cmd=="lint") return dev::lint(Parser{lex(source)}.block(true),path)>0;
+        if(cmd=="doc"){dev::doc(Parser{lex(source)}.block(true),source);return 0;}
+        if(cmd=="debug") return dev::debug(engine,root);
+        if(build||cmd=="ir"){
             auto program=Lower(engine).lower(root);
             optimize(program);
-            if(dump){dumpIR(program,cout);return 0;}
-            buildNative(program,argv[2],argc==5?argv[4]:"");
+            if(!build){dumpIR(program,cout);return 0;}
+            buildNative(program,path,argc==5?argv[4]:"");
             return 0;
         }
-        return string(argv[1])=="check"?0:engine.run(root);
-    }catch(Error& e){
-        cerr<<e.code<<"  "<<argv[2]<<':'<<e.at.line<<':'<<e.at.col<<"  "<<e.message<<'\n';
+        return engine.run(root);
+    }catch(const Error& e){
+        dev::diagnostic(path,e);
         return e.code[0]=='E'?2:1;
-    }catch(exception& e){
-        cerr<<(build?"Build gagal: ":"Kesalahan internal: ")<<e.what()<<'\n';return 1;
+    }catch(const exception& e){
+        cerr<<(cmd=="build"?"Build gagal: ":"Orku: ")<<e.what()<<'\n';
+        return cmd=="build"?1:2;
     }
 }

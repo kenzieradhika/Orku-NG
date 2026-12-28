@@ -41,5 +41,54 @@ function activate(context) {
         }
     };
     context.subscriptions.push(vscode.languages.registerCompletionItemProvider('orku', provider, '.'));
+    // Reuse the server's compiler adapters in the extension host without
+    // requiring a second Node installation or a language-client dependency.
+    const service = require('./service');
+    const diagnostics = vscode.languages.createDiagnosticCollection('orku');
+    const pending = new Map();
+    function clear(doc) {
+        clearTimeout(pending.get(doc));
+        pending.delete(doc);
+        diagnostics.delete(doc.uri);
+    }
+    function refresh(doc) {
+        if (!vscode.workspace.isTrusted || doc.languageId !== 'orku' || doc.uri.scheme !== 'file') return;
+        const version = doc.version;
+        clearTimeout(pending.get(doc));
+        pending.set(doc, setTimeout(async () => {
+            pending.delete(doc);
+            try {
+                const issues = await service.diagnostics(doc.uri.toString(), doc.getText());
+                if (doc.isClosed || doc.version !== version) return;
+                diagnostics.set(doc.uri, issues.map(issue => {
+                    const {start, end} = issue.range;
+                    const d = new vscode.Diagnostic(new vscode.Range(start.line, start.character,
+                        end.line, end.character), issue.message, vscode.DiagnosticSeverity.Error);
+                    d.source = 'orku';
+                    d.code = issue.code;
+                    return d;
+                }));
+            } catch (e) {
+                diagnostics.delete(doc.uri);
+                console.warn('Orku diagnostics:', e.message);
+            }
+        }, 250));
+    }
+    context.subscriptions.push(diagnostics, vscode.workspace.onDidOpenTextDocument(refresh),
+        vscode.workspace.onDidChangeTextDocument(e => refresh(e.document)),
+        vscode.workspace.onDidCloseTextDocument(clear),
+        vscode.workspace.onDidGrantWorkspaceTrust(() => vscode.workspace.textDocuments.forEach(refresh)),
+        {dispose() { for (const timer of pending.values()) clearTimeout(timer); pending.clear(); }},
+        vscode.languages.registerDocumentFormattingEditProvider('orku', {
+            async provideDocumentFormattingEdits(doc, options, token) {
+                if (!vscode.workspace.isTrusted) return [];
+                const version = doc.version;
+                const edits = await service.format(doc.getText());
+                if (token.isCancellationRequested || doc.version !== version) return [];
+                return edits.map(edit => vscode.TextEdit.replace(new vscode.Range(doc.positionAt(0),
+                    doc.positionAt(doc.getText().length)), edit.newText));
+            }
+        }));
+    vscode.workspace.textDocuments.forEach(refresh);
 }
 module.exports = {activate, suggestions};

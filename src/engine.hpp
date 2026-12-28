@@ -3,6 +3,7 @@
 #include "library.hpp"
 #include "http.hpp"
 #include <future>
+#include <functional>
 #include <mutex>
 inline mutex outputLock;
 
@@ -13,6 +14,7 @@ struct Jump { string kind; };
 struct Exit {int status;};
 
 struct Engine {
+    function<void(const Node&,const Env&,const vector<string>&)> beforeStatement;
     map<string,const Node*> functions,records;
     set<string> modules,active,called;
     map<string,set<string>> enums;
@@ -400,6 +402,7 @@ struct Engine {
             return closed;
         }
         if(op=="type"||op=="fn"||op=="use") return false;
+        if(!checking&&!worker&&beforeStatement) beforeStatement(a,env,scopeKey);
         if(op=="var"||op=="const"||op=="set"){
             Value tmp;
             auto ptr=op=="set"?&target(a[0],env,tmp):nullptr;

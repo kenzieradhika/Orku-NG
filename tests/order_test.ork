@@ -1,0 +1,10 @@
+use "../examples/project/harga.ork"
+
+when subtotal(5000, 4) != 20000 {
+    raise "Subtotal tidak cocok"
+}
+
+diskon: Option[Int] := none()
+when valueOr(diskon, 0) != 0 {
+    raise "Diskon kosong seharusnya nol"
+}

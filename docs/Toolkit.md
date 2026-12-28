@@ -1,4 +1,4 @@
-# Toolkit Orku 0.1.0-alpha.6-dev
+# Toolkit Orku 0.1.0-alpha.7-dev
 
 Ekstensi eksperimental ini melengkapi draf Core. Gunakan Linux x86-64. Jalankan `make test` untuk menguji CLI, interpreter, native, dan bootstrap. Perintah `make test-editor` memerlukan Node.js.
 
@@ -48,7 +48,7 @@ orku build main.ork
 
 `init` membuat `orku.toml`. `add` mendaftarkan jalur relatif terhadap direktori proyek atau jalur absolut. Nama paket mengikuti nama berkas tanpa ekstensi. Manifest mendukung bagian `[dependencies]` dengan satu pasangan `nama = "jalur.ork"` per baris. Gunakan perintah CLI untuk menulisnya.
 
-`install` mengambil ulang isi sumber lokal dan menyimpan salinan persis dalam `orku.lock` di direktori proyek. Simpan berkas utama di sebelah lock. Paket boleh memakai impor bernama yang juga didaftarkan. Impor berbasis jalur di dalam paket belum didukung. Tidak ada unduhan, skrip instalasi, registry, atau resolusi versi. Periksa izin distribusi sebelum membagikan lock karena berisi kode sumber. Gunakan proyek dan sumber tepercaya.
+`install` mengambil ulang isi sumber lokal dan menyimpan salinan persis dalam `orku.lock` di direktori proyek. Simpan berkas utama di sebelah lock. Paket boleh memakai impor bernama yang juga didaftarkan. Impor berbasis jalur di dalam paket belum didukung. Lihat [katalog lokal berversi](DeveloperTools.md#katalog-paket-berversi) untuk memilih versi dari direktori. Periksa izin distribusi sebelum membagikan lock karena berisi kode sumber. Gunakan proyek dan sumber tepercaya.
 
 ## Penanganan error dan tugas
 
@@ -92,7 +92,7 @@ Jalankan `./orku run examples/http.ork` lalu segera jalankan `./orku run example
 
 ## Ekstensi VS Code
 
-Jalankan `make vsix` lalu `code --install-extension build/orku-ng.vsix` atau pilih **Extensions → Install from VSIX**. Buka berkas `.ork`. Ketik `string.` untuk melihat fungsi dan parameter. Ekstensi menyediakan grammar TextMate dan saran berbasis teks untuk nama lokal serta pustaka. Ekstensi ini tidak menjalankan program atau menyediakan server LSP.
+Jalankan `make vsix` lalu `code --install-extension build/orku-ng.vsix` atau pilih **Extensions → Install from VSIX**. Buka berkas `.ork`. Ketik `string.` untuk melihat fungsi dan parameter. Ekstensi menyediakan grammar TextMate dan saran berbasis teks untuk nama lokal serta pustaka. Ekstensi juga memakai CLI untuk diagnostik dan format. Lihat [panduan LSP](DeveloperTools.md#ekstensi-vs-code-dan-language-server-protocol) untuk penggunaan server terpisah.
 
 ## Bootstrap Seed
 

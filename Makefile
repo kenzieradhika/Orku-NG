@@ -1,6 +1,6 @@
 CXX ?= g++
 CXXFLAGS ?= -O2 -Wall -Wextra
-HEADERS = src/http.hpp src/project.hpp src/corelib.hpp src/library.hpp src/repl.hpp src/parser.hpp src/engine.hpp src/value.hpp src/native_api.hpp src/ir.hpp src/optimizer.hpp
+HEADERS = src/devtools.hpp src/http.hpp src/project.hpp src/corelib.hpp src/library.hpp src/repl.hpp src/parser.hpp src/engine.hpp src/value.hpp src/native_api.hpp src/ir.hpp src/optimizer.hpp
 .PHONY: test test-editor vsix clean
 orku: src/main.cpp src/codegen.hpp src/build.hpp $(HEADERS) build/resources.o
 	$(CXX) $(CXXFLAGS) -std=c++20 -pthread -static src/main.cpp build/resources.o -Wl,-z,noexecstack -o $@
@@ -20,10 +20,13 @@ test: orku
 	python3 tests/repl.py
 	python3 tests/toolkit.py
 	python3 tests/core_types.py
+	python3 tests/devtools.py
+	./orku test
 	python3 tests/runtime.py
 	python3 tests/bootstrap.py
-test-editor:
+test-editor: orku
 	node tests/editor.js
+	python3 tests/lsp.py
 vsix:
 	python3 editors/vscode/package.py
 clean:

@@ -14,7 +14,7 @@ inline string read(const fs::path& path){
 }
 inline void save(const string& path,const string& text,bool replace=false){
     if(fs::is_symlink(path)) throw runtime_error("Target berupa symlink");
-    Staging stage(".");
+    Staging stage(fs::absolute(path).parent_path());
     auto tmp=stage.path/"contents";
     ofstream out(tmp,ios::binary);
     out<<text;out.close();
@@ -44,10 +44,69 @@ inline map<string,string> manifest(){
     }
     return deps;
 }
+inline void validateModule(const string& source){
+    auto root=Parser{lex(source)}.block(true);
+    for(auto& n:root.kids)
+        if((n.op!="use"&&n.op!="type"&&n.op!="fn")||n.t.s.starts_with('"'))
+            fail(n.t,"E010","Paket hanya boleh berisi impor bernama, fungsi, dan tipe");
+}
+
+// A registry is an ordinary directory of immutable name@major.minor.patch.ork
+// entries. No install hooks or shell commands are executed.
+inline bool validVersion(string version){
+    for(int i=0;i<3;++i){
+        size_t pos=version.find('.');
+        if((pos==string::npos)!=(i==2)) return false;
+        auto part=version.substr(0,pos);
+        if(part.empty()||(part.size()>1&&part[0]=='0')||!all_of(part.begin(),part.end(),digit)) return false;
+        if(i!=2) version.erase(0,pos+1);
+    }
+    return true;
+}
+inline string packageName(const string& spec){
+    auto at=spec.find('@');
+    if(at==string::npos||!validVersion(spec.substr(at+1))) throw runtime_error("Gunakan nama@1.2.3");
+    auto name=spec.substr(0,at);
+    validate(name,name+".ork");
+    return name;
+}
+inline fs::path registry(const string& location){
+    fs::path dir(location);
+    if(!fs::is_directory(dir)) throw runtime_error("Direktori registry tidak ditemukan");
+    return dir;
+}
 inline int command(string cmd,int argc,char** argv){
     if(cmd=="init"&&argc==2){save("orku.toml",header);return 0;}
-    if(cmd=="add"&&argc==3){
+    if(cmd=="pack"&&argc==6&&string(argv[4])=="--registry"){
+        fs::path src(argv[2]);
+        auto spec=src.stem().string()+"@"+argv[3];
+        validate(packageName(spec),src.string());
+        string source=read(src);
+        validateModule(source);
+        auto dest=registry(argv[5])/(spec+".ork");
+        save(dest.string(),source);
+        cout<<spec<<'\n';
+        return 0;
+    }
+    if(cmd=="list"&&argc==4&&string(argv[2])=="--registry"){
+        set<string> entries;
+        for(auto& item:fs::directory_iterator(registry(argv[3]))){
+            if(item.is_symlink()||!item.is_regular_file()||item.path().extension()!=".ork") continue;
+            string spec=item.path().stem().string();
+            try{packageName(spec);}catch(const runtime_error&){continue;}
+            entries.insert(spec);
+        }
+        for(auto& entry:entries) cout<<entry<<'\n';
+        return 0;
+    }
+    if(cmd=="add"&&(argc==3||(argc==5&&string(argv[3])=="--registry"))){
         string path=argv[2],name=fs::path(path).stem().string();
+        if(argc==5){
+            name=packageName(path);
+            path=(registry(argv[4])/(path+".ork")).string();
+            if(fs::is_symlink(path)) throw runtime_error("Paket berupa symlink");
+            validateModule(read(path));
+        }
         validate(name,path);
         auto deps=manifest();
         if(!deps.emplace(name,path).second) throw runtime_error("Paket sudah ada");
@@ -60,10 +119,7 @@ inline int command(string cmd,int argc,char** argv){
         string snapshot=magic;
         for(auto& [name,path]:manifest()){
             auto source=read(path);
-            auto root=Parser{lex(source)}.block(true);
-            for(auto& n:root.kids)
-                if((n.op!="use"&&n.op!="type"&&n.op!="fn")||n.t.s.starts_with('"'))
-                    fail(n.t,"E010","Paket hanya boleh berisi impor bernama, fungsi, dan tipe");
+            validateModule(source);
             snapshot+=name+" "+to_string(source.size())+"\n"+source+"\n";
         }
         bool exists=fs::exists("orku.lock");

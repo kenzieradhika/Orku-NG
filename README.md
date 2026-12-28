@@ -1,6 +1,6 @@
 # Orku NG
 
-**0.1.0-alpha.6-dev** · Implementasi awal Orku Core untuk Linux
+**0.1.0-alpha.7-dev** · Implementasi awal Orku Core untuk Linux
 
 Orku membaca program `.ork` tanpa PHP. Tulis skrip langsung di tingkat berkas, beri anotasi tipe saat diperlukan, dan periksa program sebelum menjalankannya.
 
@@ -22,6 +22,8 @@ Total Rp20000
 ```
 
 ## Fitur pengembangan
+
+[Alat pengembangan alpha.7](docs/DeveloperTools.md) mencakup formatter, lint, pengujian, benchmark, dokumentasi, debugger, LSP, dan katalog paket berversi. Coba `./orku --help`, `./orku test` dan `./orku debug examples/order.ork` setelah menjalankan `make`.
 
 [Perkembangan menuju 1.0](docs/Roadmap.md) memuat sintaks enum, struct, metode, generik, dan Option. Coba `./orku run examples/order.ork`.
 

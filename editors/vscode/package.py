@@ -25,6 +25,6 @@ with ZipFile(dest, "w", compression=ZIP_DEFLATED) as z:
 <Dependencies/>
 <Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/></Assets>
 </PackageManifest>""")
-    for name in ["package.json", "extension.js", "language.json", "orku.tmLanguage.json"]:
+    for name in ["package.json", "extension.js", "service.js", "lsp.js", "language.json", "orku.tmLanguage.json"]:
         z.write(root / name, "extension/" + name)
 print(dest)
