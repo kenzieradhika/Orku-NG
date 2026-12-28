@@ -1,6 +1,6 @@
 # Orku NG
 
-**0.1.0-alpha.7** · Implementasi awal Orku Core untuk Linux
+**0.1.0-alpha.8** · Implementasi awal Orku Core untuk Linux
 
 Orku membaca program `.ork` tanpa PHP. Tulis skrip langsung di tingkat berkas, beri anotasi tipe saat diperlukan, dan periksa program sebelum menjalankannya.
 
@@ -69,8 +69,9 @@ Hasilnya ELF statis untuk arsitektur Linux host. Salin executable ke mesin Linux
 - Fungsi `->`, `give`, rekursi bertipe, pipeline, interpolasi, dan input.
 - `when`, `otherwise`, `check`, `times`, `each`, `loop`, `break`, dan `next`.
 - List, record, rentang inklusif, durasi, `len`, `int`, `str`, modul `math` dan `file`.
-- Modul `text`: `trim`, `upper`/`lower` (ASCII), `contains`, `starts`, `ends`, `indexOf`, `count`, `chars`, `repeat`, `split`, `join`, `replace`. Pemisah kosong pada `split` gagal sebagai Result.
-- Modul `file`: `read`, `exists`, `write`, `append`, `remove`, `isDir`, `size` (Result[Int]), `rename` (Result[Bool]). `write`, `append`, dan `remove` menghasilkan Result[Bool].
+- Modul `text`: `trim`, `upper`/`lower` (ASCII), `contains`, `starts`, `ends`, `indexOf`, `count`, `chars`, `repeat`, `split`, `join`, `replace`, `slice` (Result, indeks karakter UTF-8), `padStart`/`padEnd` (Result), `lines`, `words`. Pemisah kosong pada `split` gagal sebagai Result.
+- Modul `file`: `read`, `exists`, `write`, `append`, `remove`, `isDir`, `size` (Result[Int]), `rename` (Result[Bool]), `mkdir`, `removeDir`, `listDir`, `copy`, `lines`. `write`, `append`, `remove`, `mkdir`, `removeDir`, `listDir`, `copy`, dan `lines` menghasilkan Result, dengan `listDir`/`lines` berupa list String.
+- Modul `json`: `parse` (Result[Json]), `stringify`, `kind`, `get`, `at`, `len`, `has`, `asString`, `asInt`, `asFloat`, `asBool` (Result). Objek diurutkan menurut kunci saat di-stringify; nilai yang tidak cocok dikembalikan sebagai `null` oleh `get`/`at` atau gagal sebagai Result oleh `as*`.
 - Modul `math`: `abs`, `min`, `max`, `gcd`, `lcm`, `sign`, `powInt`, `isqrt`. Modul `time`: `now`, `monotonic` (milidetik).
 - Modul `list`: `reverse`, `concat`, `append`, `slice` (Result), `sortInt`, `sortString`, `contains`, `sum`, `flatten`, `unique`, `indexOf`.
 - Modul `path`: `join`, `dirname`, `basename`, `ext`, `isAbs` (gaya POSIX).
@@ -107,9 +108,9 @@ Implementasi alpha memiliki batas kedalaman evaluasi dan menyalin scope serta ko
 make test
 ```
 
-[44 kasus spesifikasi](tests/Orku-cases-v0.1.json) dan [20 regresi](tests/regression.py) masing-masing diperiksa dalam dua mode. Harness memakai direktori sementara, membandingkan stdout dan status, serta memeriksa kode diagnostik jika ada.
+[44 kasus spesifikasi](tests/Orku-cases-v0.1.json) dan [72 regresi](tests/regression.py) masing-masing diperiksa dalam dua mode. Harness memakai direktori sementara, membandingkan stdout dan status, serta memeriksa kode diagnostik jika ada.
 
-[Tes native](tests/native.py) memeriksa 64 kasus tersebut dan 8 program tambahan. Setiap program valid dipindahkan ke direktori terpisah, diperiksa dengan readelf dan dijalankan dengan PATH kosong setelah sumber dihapus. Harness membandingkan stdout, stderr dan status keluar dengan interpreter serta memastikan program yang gagal pemeriksaan statis tidak membuat executable.
+[Tes native](tests/native.py) memeriksa 105 program statis valid dan 19 program yang ditolak. Setiap program valid dipindahkan ke direktori terpisah, diperiksa dengan readelf dan dijalankan dengan PATH kosong setelah sumber dihapus. Harness membandingkan stdout, stderr dan status keluar dengan interpreter serta memastikan program yang gagal pemeriksaan statis tidak membuat executable.
 
 [Regresi backend](tests/backend.py) juga menguji IR, build deterministik untuk input dan nama sumber yang sama, batas ruang alamat 8 MiB, representasi desimal, salinan bertingkat dan pembacaan UTF-8 lintas blok. Semua build dalam uji paritas native memakai PATH kosong.
 

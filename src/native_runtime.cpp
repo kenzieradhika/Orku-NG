@@ -211,8 +211,101 @@ extern "C" long rtAdvance(V* f,D* d){
     return 1;
 }
 #include "decimal.hpp"
+static bool bufReserve(V& v,U extra){
+    Block* b=v.heap;
+    if(extra>U(-1)-b->size){logText("Orku: memori habis\n");quit(1);}
+    U need=b->size+extra;
+    if(need<=b->capacity) return true;
+    U cap=b->capacity?b->capacity:64;
+    while(cap<need){
+        if(cap>U(-1)/2){cap=need;break;}
+        cap*=2;
+    }
+    Block* nb=block(cap);
+    nb->size=b->size;
+    if(b->size) bytes(data(nb),data(b),b->size);
+    sys(11,long(b),sizeof(Block)+b->capacity);
+    v.heap=nb;
+    return true;
+}
+static void bufAppend(V& v,const char* s,U n){
+    if(!n) return;
+    bufReserve(v,n);
+    bytes(data(v.heap)+v.heap->size,s,n);
+    v.heap->size+=n;
+}
+static void bufChar(V& v,char c){bufAppend(v,&c,1);}
+static void jsonEscape(V& out,const char* s,U n){
+    static const char* hx="0123456789abcdef";
+    bufChar(out,'"');
+    for(U i=0;i<n;i++){
+        unsigned char c=(unsigned char)s[i];
+        if(c=='"') bufAppend(out,"\\\"",2);
+        else if(c=='\\') bufAppend(out,"\\\\",2);
+        else if(c=='\b') bufAppend(out,"\\b",2);
+        else if(c=='\f') bufAppend(out,"\\f",2);
+        else if(c=='\n') bufAppend(out,"\\n",2);
+        else if(c=='\r') bufAppend(out,"\\r",2);
+        else if(c=='\t') bufAppend(out,"\\t",2);
+        else if(c<0x20){
+            char esc[6]={'\\','u','0','0',hx[c>>4],hx[c&15]};
+            bufAppend(out,esc,6);
+        }else bufChar(out,(char)c);
+    }
+    bufChar(out,'"');
+}
+static void jsonWrite(V& out,V v,int depth){
+    if(depth>128){bufAppend(out,"null",4);return;}
+    if(v.kind==JsonNull){bufAppend(out,"null",4);return;}
+    if(v.kind==Bool){if(v.bits) bufAppend(out,"true",4);else bufAppend(out,"false",5);return;}
+    if(v.kind==String){jsonEscape(out,data(v.heap),v.heap->size);return;}
+    if(v.kind==Float){
+        char num[1450];
+        U n=U(formatFloat(num,v.bits));
+        bufAppend(out,num,n);
+        return;
+    }
+    if(v.kind==List){
+        Block* b=v.heap;
+        if(v.end==1){
+            bufChar(out,'{');
+            for(U i=0;i+1<b->size;i+=2){
+                if(i) bufChar(out,',');
+                V key=entries(b)[i].value;
+                jsonEscape(out,data(key.heap),key.heap->size);
+                bufChar(out,':');
+                jsonWrite(out,entries(b)[i+1].value,depth+1);
+            }
+            bufChar(out,'}');
+        }else{
+            bufChar(out,'[');
+            for(U i=0;i<b->size;i++){
+                if(i) bufChar(out,',');
+                jsonWrite(out,entries(b)[i].value,depth+1);
+            }
+            bufChar(out,']');
+        }
+        return;
+    }
+    if(v.kind>100||v.kind==I64||v.kind==I8||v.kind==I16||v.kind==I32){
+        I x=integer(v);
+        if(x<0) bufChar(out,'-');
+        char num[32];
+        int n=decimal(num,x<0?U(-x):U(x));
+        bufAppend(out,num,U(n));
+        return;
+    }
+    bufAppend(out,"null",4);
+}
+static V jsonStringify(V v){
+    V out=scalar(0,String);
+    out.heap=block(64);out.heap->size=0;
+    jsonWrite(out,v,0);
+    return out;
+}
 static V format(V v){
     if(v.kind==String){retain(v);return v;}
+    if(v.kind==JsonNull||v.kind==Json||v.kind==List) return jsonStringify(v);
     if(v.kind==Bool) return v.bits?text("true",4):text("false",5);
     char buf[1450];
     if(v.kind==Float) return text(buf,formatFloat(buf,v.bits));
@@ -594,10 +687,10 @@ static V removeFile(Block* path){
     if(hasNul(path)) return failedKind(Bool);
     return sys(87,long(data(path)))==0?scalar(1,Bool):failedKind(Bool);
 }
-static bool statPath(Block* path,U& size,unsigned& mode){
+static bool statPath(Block* path,U& size,unsigned& mode,bool follow=true){
     if(hasNul(path)) return false;
     alignas(16) char st[144];
-    if(sys(4,long(data(path)),long(st))!=0) return false;
+    if(sys(follow?4:6,long(data(path)),long(st))!=0) return false;
     mode=0;
     for(int i=0;i<4;i++) mode|=((unsigned char)st[24+i])<<(8*i);
     size=0;
@@ -618,6 +711,27 @@ static V sizeFile(Block* path){
 static V renameFile(Block* from,Block* to){
     if(hasNul(from)||hasNul(to)) return failedKind(Bool);
     return sys(82,long(data(from)),long(data(to)))==0?scalar(1,Bool):failedKind(Bool);
+}
+static V copyFile(Block* src,Block* dst){
+    if(hasNul(src)||hasNul(dst)) return failedKind(Bool);
+    U size=0;unsigned mode=0;
+    if(!statPath(src,size,mode,true)||(mode&0170000)!=0100000) return failedKind(Bool);
+    long in=sys(2,long(data(src)));
+    if(in<0) return failedKind(Bool);
+    long out=sys(2,long(data(dst)),1|64|512,420);
+    if(out<0){sys(3,in);return failedKind(Bool);}
+    bool ok=true;
+    char buf[4096];
+    while(ok){
+        long n=sys(0,in,long(buf),sizeof buf);
+        if(n==-4) continue;
+        if(n<0){ok=false;break;}
+        if(n==0) break;
+        if(!writeAll(out,buf,n)){ok=false;break;}
+    }
+    if(sys(3,in)!=0) ok=false;
+    if(sys(3,out)!=0) ok=false;
+    return ok?scalar(1,Bool):failedKind(Bool);
 }
 static V powInt(V base,V exp,D* d){
     I e=integer(exp);
@@ -668,7 +782,7 @@ static V textCount(Block* a,Block* needle){
 static V textChars(Block* a){
     const char* s=data(a);U n=a->size,count=0;
     for(U i=0;i<n;i++) count+=(s[i]&192)!=128;
-    V v=scalar(0,List);v.heap=block(sizeof(Entry)*count);
+    V v=scalar(0,List);v.heap=block(sizeof(Entry)*count);v.heap->size=0;
     U i=0;
     while(i<n){
         U len=((unsigned char)s[i])<128?1:((unsigned char)s[i])<224?2:((unsigned char)s[i])<240?3:4;
@@ -677,6 +791,24 @@ static V textChars(Block* a){
         ++v.heap->size;i+=len;
     }
     return v;
+}
+static void listPush(V& list,V item){
+    U count=list.heap->size;
+    if(count+1>list.heap->capacity/sizeof(Entry)){
+        U cap=list.heap->capacity?list.heap->capacity:sizeof(Entry)*8;
+        while(cap<sizeof(Entry)*(count+1)){
+            if(cap>U(-1)/2){logText("Orku: memori habis\n");quit(1);}
+            cap*=2;
+        }
+        Block* nb=block(cap);
+        nb->size=count;
+        if(count) bytes((char*)entries(nb),(char*)entries(list.heap),count*sizeof(Entry));
+        sys(11,long(list.heap),sizeof(Block)+list.heap->capacity);
+        list.heap=nb;
+    }
+    auto& e=entries(list.heap)[count];
+    e.key=count;e.value=item;
+    list.heap->size=count+1;
 }
 static V textRepeat(Block* a,V count,D* d){
     I c=integer(count);
@@ -689,6 +821,106 @@ static V textRepeat(Block* a,V count,D* d){
     char* dst=data(v.heap);const char* s=data(a);
     for(U k=0;k<m;k++) bytes(dst+k*n,s,n);
     return v;
+}
+static V textSlice(Block* s,V lo,V hi){
+    I l=integer(lo),h=integer(hi);
+    if(l<0||h<l) return failedKind(String);
+    const char* p=data(s);U n=s->size,total=0;
+    for(U i=0;i<n;i++) total+=(p[i]&192)!=128;
+    if(U(l)>total||U(h)>total) return failedKind(String);
+    U start=n,end=n,cp=0;
+    for(U i=0;i<n;i++){
+        if((p[i]&192)==128) continue;
+        if(cp==U(l)) start=i;
+        if(cp==U(h)){end=i;break;}
+        ++cp;
+    }
+    U len=end-start;
+    V v=scalar(0,String);v.heap=block(len+1);v.heap->size=len;
+    if(len) bytes(data(v.heap),p+start,len);
+    return v;
+}
+static V textLines(Block* s){
+    V v=scalar(0,List);v.heap=block(sizeof(Entry)*8);v.heap->size=0;
+    const char* p=data(s);U n=s->size;
+    if(!n) return v;
+    U start=0;
+    while(start<n){
+        U nl=start;
+        while(nl<n&&p[nl]!='\n') ++nl;
+        U len=nl-start;
+        if(len&&p[start+len-1]=='\r') --len;
+        listPush(v,text(p+start,len));
+        start=nl+1;
+    }
+    return v;
+}
+static V textPad(Block* s,V width,V* f,D* d,bool start){
+    I w=integer(width);
+    if(w<0) return failedKind(String);
+    const char* p=data(s);
+    U cur=0;
+    for(U i=0;i<s->size;i++) cur+=(p[i]&192)!=128;
+    if(w<=I(cur)){
+        V v=scalar(0,String);v.heap=block(s->size+1);v.heap->size=s->size;
+        if(s->size) bytes(data(v.heap),p,s->size);
+        return v;
+    }
+    const char* fp=" ";U fn=1;
+    if(d->c>=0){
+        if(!f[d->c].heap||!f[d->c].heap->size) return failedKind(String);
+        fp=data(f[d->c].heap);fn=f[d->c].heap->size;
+    }
+    U need=U(w)-cur;
+    V pad=scalar(0,String);pad.heap=block(64);pad.heap->size=0;
+    U pos=0,added=0;
+    while(added<need){
+        U n=((unsigned char)fp[pos])<128?1:((unsigned char)fp[pos])<224?2:((unsigned char)fp[pos])<240?3:4;
+        if(pos+n>fn) n=fn-pos;
+        bufAppend(pad,fp+pos,n);
+        pos+=n;if(pos>=fn) pos=0;
+        ++added;
+    }
+    U pn=pad.heap->size;
+    if(pn>U(-1)-s->size){release(pad);return failedKind(String);}
+    U total=pn+s->size;
+    V v=scalar(0,String);v.heap=block(total+1);v.heap->size=total;
+    char* dst=data(v.heap);
+    if(start){
+        if(pn) bytes(dst,data(pad.heap),pn);
+        if(s->size) bytes(dst+pn,p,s->size);
+    }else{
+        if(s->size) bytes(dst,p,s->size);
+        if(pn) bytes(dst+s->size,data(pad.heap),pn);
+    }
+    release(pad);
+    return v;
+}
+static bool isWordSpace(char c){
+    return c==' '||c=='\t'||c=='\n'||c=='\r'||c=='\v'||c=='\f';
+}
+static V textWords(Block* s){
+    V v=scalar(0,List);v.heap=block(sizeof(Entry)*8);v.heap->size=0;
+    const char* p=data(s);U n=s->size,i=0;
+    while(i<n){
+        while(i<n&&isWordSpace(p[i])) ++i;
+        U j=i;
+        while(j<n&&!isWordSpace(p[j])) ++j;
+        if(j>i) listPush(v,text(p+i,j-i));
+        i=j;
+    }
+    return v;
+}
+static V fileLines(Block* path){
+    if(hasNul(path)) return failedKind(List);
+    long fd=sys(2,long(data(path)));
+    if(fd<0) return failedKind(List);
+    V content=input(fd,false);
+    sys(3,fd);
+    if(content.failed) return failedKind(List);
+    V r=textLines(content.heap);
+    release(content);
+    return r;
 }
 static V listConcat(Block* a,Block* b){
     U an=a->size,bn=b->size,count=an+bn;
@@ -831,6 +1063,343 @@ static V urlDecode(Block* a){
     if(!utf8(dst,out)){sys(11,long(b),sizeof(Block)+b->capacity);return failedKind(String);}
     V v=scalar(0,String);v.heap=b;b->size=out;return v;
 }
+static V mkdirFile(Block* path){
+    if(hasNul(path)) return failedKind(Bool);
+    if(sys(83,long(data(path)),0755)==0) return scalar(1,Bool);
+    U size=0;unsigned mode=0;
+    if(statPath(path,size,mode,true)&&(mode&0170000)==0040000) return scalar(1,Bool);
+    return failedKind(Bool);
+}
+static V removeDirFile(Block* path){
+    if(hasNul(path)) return failedKind(Bool);
+    U size=0;unsigned mode=0;
+    if(!statPath(path,size,mode,false)||(mode&0170000)!=0040000) return failedKind(Bool);
+    return sys(84,long(data(path)))==0?scalar(1,Bool):failedKind(Bool);
+}
+static V listDirFile(Block* path){
+    if(hasNul(path)) return failedKind(List);
+    long fd=sys(2,long(data(path)),0200000|02000000,0);
+    if(fd<0) return failedKind(List);
+    V v=scalar(0,List);v.heap=block(sizeof(Entry)*8);v.heap->size=0;
+    bool bad=false;
+    char buf[4096];
+    while(!bad){
+        long r=sys(217,fd,long(buf),sizeof buf);
+        if(r==-4) continue;
+        if(r<0){bad=true;break;}
+        if(r==0) break;
+        U off=0,limit=U(r);
+        while(off<limit){
+            if(off+19>limit){bad=true;break;}
+            U reclen=U((unsigned char)buf[off+16])|(U((unsigned char)buf[off+17])<<8);
+            if(reclen<19||off+reclen>limit){bad=true;break;}
+            const char* name=buf+off+19;
+            U nl=0;
+            while(off+19+nl<off+reclen&&name[nl]) ++nl;
+            if(!(nl==1&&name[0]=='.')&&!(nl==2&&name[0]=='.'&&name[1]=='.')){
+                if(!utf8(name,nl)){bad=true;break;}
+                listPush(v,text(name,nl));
+            }
+            off+=reclen;
+        }
+    }
+    sys(3,fd);
+    if(bad){release(v);return failedKind(List);}
+    Entry* es=entries(v.heap);U count=v.heap->size;
+    for(U i=1;i<count;i++){
+        Entry key=es[i];U j=i;
+        while(j>0&&textOrder(es[j-1].value,key.value)>0){es[j]=es[j-1];--j;}
+        es[j]=key;
+    }
+    return v;
+}
+struct JP {const char* s;U n,pos;};
+static void jWs(JP& p){
+    while(p.pos<p.n&&(p.s[p.pos]==' '||p.s[p.pos]=='\t'||p.s[p.pos]=='\n'||p.s[p.pos]=='\r'))
+        ++p.pos;
+}
+static bool jHex4(JP& p,unsigned& cp){
+    if(p.pos+4>p.n) return false;
+    cp=0;
+    for(int k=0;k<4;k++){
+        char c=p.s[p.pos++];
+        cp<<=4;
+        if(c>='0'&&c<='9') cp+=c-'0';
+        else if(c>='a'&&c<='f') cp+=c-'a'+10;
+        else if(c>='A'&&c<='F') cp+=c-'A'+10;
+        else return false;
+    }
+    return true;
+}
+static void jUtf8(V& out,unsigned cp){
+    char b[4];U n=0;
+    if(cp<0x80) b[n++]=(char)cp;
+    else if(cp<0x800){
+        b[n++]=(char)(0xC0|(cp>>6));b[n++]=(char)(0x80|(cp&63));
+    }else if(cp<0x10000){
+        b[n++]=(char)(0xE0|(cp>>12));b[n++]=(char)(0x80|((cp>>6)&63));b[n++]=(char)(0x80|(cp&63));
+    }else{
+        b[n++]=(char)(0xF0|(cp>>18));b[n++]=(char)(0x80|((cp>>12)&63));
+        b[n++]=(char)(0x80|((cp>>6)&63));b[n++]=(char)(0x80|(cp&63));
+    }
+    bufAppend(out,b,n);
+}
+static bool jString(JP& p,V& out){
+    if(p.pos>=p.n||p.s[p.pos]!='"') return false;
+    ++p.pos;
+    V tmp=scalar(0,String);tmp.heap=block(64);tmp.heap->size=0;
+    while(p.pos<p.n){
+        unsigned char c=(unsigned char)p.s[p.pos++];
+        if(c=='"'){out=tmp;return true;}
+        if(c<0x20){release(tmp);return false;}
+        if(c!='\\'){bufChar(tmp,(char)c);continue;}
+        if(p.pos>=p.n){release(tmp);return false;}
+        char e=p.s[p.pos++];
+        if(e=='"'||e=='\\'||e=='/') bufChar(tmp,e);
+        else if(e=='b') bufChar(tmp,'\b');
+        else if(e=='f') bufChar(tmp,'\f');
+        else if(e=='n') bufChar(tmp,'\n');
+        else if(e=='r') bufChar(tmp,'\r');
+        else if(e=='t') bufChar(tmp,'\t');
+        else if(e=='u'){
+            unsigned cp;
+            if(!jHex4(p,cp)){release(tmp);return false;}
+            if(cp>=0xD800&&cp<=0xDBFF){
+                if(p.pos+2>p.n||p.s[p.pos]!='\\'||p.s[p.pos+1]!='u'){release(tmp);return false;}
+                p.pos+=2;
+                unsigned low;
+                if(!jHex4(p,low)||low<0xDC00||low>0xDFFF){release(tmp);return false;}
+                cp=0x10000+((cp-0xD800)<<10)+(low-0xDC00);
+            }else if(cp>=0xDC00&&cp<=0xDFFF){release(tmp);return false;}
+            jUtf8(tmp,cp);
+        }else{release(tmp);return false;}
+    }
+    release(tmp);return false;
+}
+static bool jDouble(const char* s,U n,double& out){
+    U i=0;bool neg=false;
+    if(i<n&&s[i]=='-'){neg=true;++i;}
+    double val=0;
+    while(i<n&&s[i]>='0'&&s[i]<='9'){val=val*10+(s[i]-'0');++i;}
+    if(i<n&&s[i]=='.'){
+        ++i;double frac=0.1;
+        while(i<n&&s[i]>='0'&&s[i]<='9'){val+=(s[i]-'0')*frac;frac*=0.1;++i;}
+    }
+    if(i<n&&(s[i]=='e'||s[i]=='E')){
+        ++i;bool eneg=false;
+        if(i<n&&(s[i]=='+'||s[i]=='-')){eneg=s[i]=='-';++i;}
+        int exp=0;
+        while(i<n&&s[i]>='0'&&s[i]<='9'){
+            if(exp<100000) exp=exp*10+(s[i]-'0');
+            ++i;
+        }
+        for(int k=0;k<exp;k++){
+            if(eneg) val/=10;else val*=10;
+            if(!__builtin_isfinite(val)) return false;
+        }
+    }
+    if(i!=n) return false;
+    if(neg) val=-val;
+    if(!__builtin_isfinite(val)) return false;
+    out=val;return true;
+}
+static bool jNumber(JP& p,V& out){
+    U start=p.pos;
+    if(p.pos<p.n&&p.s[p.pos]=='-') ++p.pos;
+    if(p.pos>=p.n) return false;
+    if(p.s[p.pos]=='0') ++p.pos;
+    else if(p.s[p.pos]>='1'&&p.s[p.pos]<='9'){
+        while(p.pos<p.n&&p.s[p.pos]>='0'&&p.s[p.pos]<='9') ++p.pos;
+    }else return false;
+    bool integral=true;
+    if(p.pos<p.n&&p.s[p.pos]=='.'){
+        integral=false;++p.pos;
+        if(p.pos>=p.n||p.s[p.pos]<'0'||p.s[p.pos]>'9') return false;
+        while(p.pos<p.n&&p.s[p.pos]>='0'&&p.s[p.pos]<='9') ++p.pos;
+    }
+    if(p.pos<p.n&&(p.s[p.pos]=='e'||p.s[p.pos]=='E')){
+        integral=false;++p.pos;
+        if(p.pos<p.n&&(p.s[p.pos]=='+'||p.s[p.pos]=='-')) ++p.pos;
+        if(p.pos>=p.n||p.s[p.pos]<'0'||p.s[p.pos]>'9') return false;
+        while(p.pos<p.n&&p.s[p.pos]>='0'&&p.s[p.pos]<='9') ++p.pos;
+    }
+    U n=p.pos-start;
+    const char* t=p.s+start;
+    if(integral){
+        bool neg=t[0]=='-';
+        U i=neg?1:0,mag=0,limit=neg?(U(1)<<63):((U(1)<<63)-1);
+        bool overflow=false;
+        for(;i<n;i++){
+            U d=U(t[i]-'0');
+            if(mag>(limit-d)/10){overflow=true;break;}
+            mag=mag*10+d;
+        }
+        if(!overflow){
+            I val=neg?-I(mag):I(mag);
+            out=scalar(U(val),I64);return true;
+        }
+    }
+    double d;
+    if(!jDouble(t,n,d)) return false;
+    out=scalar(__builtin_bit_cast(U,d),Float);return true;
+}
+static void jObjectSet(V& obj,V key,V val){
+    U count=obj.heap->size;
+    for(U i=0;i+1<count;i+=2){
+        V k=entries(obj.heap)[i].value;
+        if(k.heap->size==key.heap->size&&matchAt(data(k.heap),data(key.heap),key.heap->size)){
+            replace(entries(obj.heap)[i+1].value,val);
+            release(key);
+            return;
+        }
+    }
+    listPush(obj,key);
+    listPush(obj,val);
+}
+static void jObjectSort(V& obj){
+    Entry* es=entries(obj.heap);U pairs=obj.heap->size/2;
+    for(U i=1;i<pairs;i++){
+        V key=es[2*i].value,val=es[2*i+1].value;
+        U j=i;
+        while(j>0&&textOrder(es[2*(j-1)].value,key)>0){
+            es[2*j]=es[2*(j-1)];es[2*j+1]=es[2*(j-1)+1];--j;
+        }
+        es[2*j].value=key;es[2*j+1].value=val;
+    }
+}
+static bool jValue(JP& p,V& out,int depth){
+    if(depth>128) return false;
+    jWs(p);
+    if(p.pos>=p.n) return false;
+    char c=p.s[p.pos];
+    if(c=='n'){
+        if(p.pos+4>p.n||!matchAt(p.s+p.pos,"null",4)) return false;
+        p.pos+=4;out=scalar(0,JsonNull);return true;
+    }
+    if(c=='t'){
+        if(p.pos+4>p.n||!matchAt(p.s+p.pos,"true",4)) return false;
+        p.pos+=4;out=scalar(1,Bool);return true;
+    }
+    if(c=='f'){
+        if(p.pos+5>p.n||!matchAt(p.s+p.pos,"false",5)) return false;
+        p.pos+=5;out=scalar(0,Bool);return true;
+    }
+    if(c=='"') return jString(p,out);
+    if(c=='-'||(c>='0'&&c<='9')) return jNumber(p,out);
+    if(c=='['){
+        ++p.pos;
+        V arr=scalar(0,List);arr.heap=block(sizeof(Entry)*8);arr.heap->size=0;
+        jWs(p);
+        if(p.pos<p.n&&p.s[p.pos]==']'){++p.pos;out=arr;return true;}
+        while(true){
+            V item;
+            if(!jValue(p,item,depth+1)){release(arr);return false;}
+            listPush(arr,item);
+            jWs(p);
+            if(p.pos<p.n&&p.s[p.pos]==','){++p.pos;continue;}
+            if(p.pos<p.n&&p.s[p.pos]==']'){++p.pos;out=arr;return true;}
+            release(arr);return false;
+        }
+    }
+    if(c=='{'){
+        ++p.pos;
+        V obj=scalar(0,List);obj.end=1;obj.heap=block(sizeof(Entry)*8);obj.heap->size=0;
+        jWs(p);
+        if(p.pos<p.n&&p.s[p.pos]=='}'){++p.pos;out=obj;return true;}
+        while(true){
+            jWs(p);
+            V key;
+            if(!jString(p,key)){release(obj);return false;}
+            jWs(p);
+            if(p.pos>=p.n||p.s[p.pos]!=':'){release(key);release(obj);return false;}
+            ++p.pos;
+            V item;
+            if(!jValue(p,item,depth+1)){release(key);release(obj);return false;}
+            jObjectSet(obj,key,item);
+            jWs(p);
+            if(p.pos<p.n&&p.s[p.pos]==','){++p.pos;continue;}
+            if(p.pos<p.n&&p.s[p.pos]=='}'){++p.pos;jObjectSort(obj);out=obj;return true;}
+            release(obj);return false;
+        }
+    }
+    return false;
+}
+static V jParse(Block* a){
+    JP p{data(a),a->size,0};
+    jWs(p);
+    V v;
+    if(!jValue(p,v,0)) return failedKind(Json);
+    jWs(p);
+    if(p.pos!=p.n){release(v);return failedKind(Json);}
+    return v;
+}
+static V jsonGet(V obj,V key){
+    if(obj.kind==List&&obj.end==1){
+        Block* b=obj.heap;
+        for(U i=0;i+1<b->size;i+=2){
+            V k=entries(b)[i].value;
+            if(k.heap->size==key.heap->size&&matchAt(data(k.heap),data(key.heap),key.heap->size)){
+                V r=entries(b)[i+1].value;retain(r);return r;
+            }
+        }
+    }
+    return scalar(0,JsonNull);
+}
+static V jsonAt(V arr,V idx){
+    I i=integer(idx);
+    if(arr.kind==List&&arr.end==0&&i>=0&&i<(I)arr.heap->size){
+        V r=entries(arr.heap)[(U)i].value;retain(r);return r;
+    }
+    return scalar(0,JsonNull);
+}
+static V jsonLen(V v){
+    if(v.kind==List) return scalar(v.end==1?v.heap->size/2:v.heap->size);
+    if(v.kind==String){
+        U n=0;
+        for(U i=0;i<v.heap->size;i++) n+=(data(v.heap)[i]&192)!=128;
+        return scalar(n);
+    }
+    return scalar(0);
+}
+static V jsonHas(V obj,V key){
+    bool found=false;
+    if(obj.kind==List&&obj.end==1){
+        Block* b=obj.heap;
+        for(U i=0;i+1<b->size&&!found;i+=2){
+            V k=entries(b)[i].value;
+            found=k.heap->size==key.heap->size&&matchAt(data(k.heap),data(key.heap),key.heap->size);
+        }
+    }
+    return scalar(found,Bool);
+}
+static bool jsonIsInt(V v){
+    return v.kind==I64||v.kind==I8||v.kind==I16||v.kind==I32;
+}
+static V jsonKind(V v){
+    const char* name="null";
+    if(v.kind==Bool) name="bool";
+    else if(v.kind==Float||jsonIsInt(v)||v.kind>100) name="number";
+    else if(v.kind==String) name="string";
+    else if(v.kind==List) name=v.end==1?"object":"array";
+    return text(name,len(name));
+}
+static V jsonAsString(V a){
+    return a.kind==String?a:failedKind(String);
+}
+static V jsonAsInt(V a){
+    return jsonIsInt(a)?scalar(a.bits,I64):failedKind(I64);
+}
+static V jsonAsFloat(V a){
+    if(a.kind==Float) return a;
+    if(jsonIsInt(a)){
+        double d=(double)(long long)integer(a);
+        return scalar(__builtin_bit_cast(U,d),Float);
+    }
+    return failedKind(Float);
+}
+static V jsonAsBool(V a){
+    return a.kind==Bool?a:failedKind(Bool);
+}
 OP(Builtin){
     V v{};
     int m=d->mode;
@@ -841,6 +1410,27 @@ OP(Builtin){
     else if(m==FileIsDir) v=isDirFile(f[d->a].heap);
     else if(m==FileSize) v=sizeFile(f[d->a].heap);
     else if(m==FileRename) v=renameFile(f[d->a].heap,f[d->b].heap);
+    else if(m==FileMkdir) v=mkdirFile(f[d->a].heap);
+    else if(m==FileRemoveDir) v=removeDirFile(f[d->a].heap);
+    else if(m==FileListDir) v=listDirFile(f[d->a].heap);
+    else if(m==FileCopy) v=copyFile(f[d->a].heap,f[d->b].heap);
+    else if(m==FileLines) v=fileLines(f[d->a].heap);
+    else if(m==JsonParse) v=jParse(f[d->a].heap);
+    else if(m==JsonStringify) v=jsonStringify(f[d->a]);
+    else if(m==JsonKind) v=jsonKind(f[d->a]);
+    else if(m==JsonGet) v=jsonGet(f[d->a],f[d->b]);
+    else if(m==JsonAt) v=jsonAt(f[d->a],f[d->b]);
+    else if(m==JsonLen) v=jsonLen(f[d->a]);
+    else if(m==JsonHas) v=jsonHas(f[d->a],f[d->b]);
+    else if(m==JsonAsString) v=jsonAsString(f[d->a]);
+    else if(m==JsonAsInt) v=jsonAsInt(f[d->a]);
+    else if(m==JsonAsFloat) v=jsonAsFloat(f[d->a]);
+    else if(m==JsonAsBool) v=jsonAsBool(f[d->a]);
+    else if(m==TextSlice) v=textSlice(f[d->a].heap,f[d->b],f[d->c]);
+    else if(m==TextLines) v=textLines(f[d->a].heap);
+    else if(m==TextPadStart) v=textPad(f[d->a].heap,f[d->b],f,d,true);
+    else if(m==TextPadEnd) v=textPad(f[d->a].heap,f[d->b],f,d,false);
+    else if(m==TextWords) v=textWords(f[d->a].heap);
     else if(m==FileWrite||m==FileAppend) v=writeFile(f[d->a].heap,f[d->b].heap,m==FileAppend);
     else{
         V a=f[d->a];

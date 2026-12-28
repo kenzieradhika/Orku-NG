@@ -278,6 +278,124 @@ out x''', '', 1, 'R306')
 add('file-size-dir', '''use file
 x := file.size(".")
 out x''', '', 1, 'R306')
+add('text-slice-lines', '''use text
+s := text.slice("a世界b", 1, 3) else { stop 1 }
+out s
+empty := text.slice("abc", 3, 3) else { stop 2 }
+out len(empty)
+ls := text.lines("a\\r\\nb\\n")
+out len(ls)
+out ls[0]
+out ls[1]
+out len(text.lines(""))
+z := text.lines("\\n")
+out len(z)
+out len(z[0])
+bad := text.slice("abc", 2, 1) else {
+    out "slice bad"
+    stop 0
+}
+out "unreachable"''', '世界\n0\n2\na\nb\n0\n1\n0\nslice bad\n')
+add('text-slice-bad', '''use text
+x := text.slice("abc", 0, 4)''', '', 1, 'R306')
+add('file-dir-ops', '''use file
+ok := file.mkdir("orku-dir") else { stop 1 }
+out file.isDir("orku-dir")
+ok = file.write("orku-dir/b.txt", "b") else { stop 2 }
+ok = file.write("orku-dir/a.txt", "a") else { stop 3 }
+names := file.listDir("orku-dir") else { stop 4 }
+out len(names)
+out names[0]
+out names[1]
+ok = file.remove("orku-dir/a.txt") else { stop 5 }
+ok = file.remove("orku-dir/b.txt") else { stop 6 }
+ok = file.removeDir("orku-dir") else { stop 7 }
+out file.exists("orku-dir")''', 'true\n2\na.txt\nb.txt\nfalse\n')
+add('file-remove-dir-nonempty', '''use file
+ok := file.mkdir("dir-err") else { stop 1 }
+ok = file.write("dir-err/a", "a") else { stop 2 }
+x := file.removeDir("dir-err")''', '', 1, 'R306')
+add('file-list-dir-missing', '''use file
+x := file.listDir("no-such-dir-xyz")''', '', 1, 'R306')
+add('json-parse', r'''use json
+doc := json.parse("{{\"name\":\"Kenzie\",\"age\":18,\"score\":9.5,\"ok\":true,\"none\":null,\"tags\":[\"a\",\"b\"],\"nested\":{{\"x\":1}}}}") else {
+    out "parse gagal"
+    stop 1
+}
+out json.kind(doc)
+out json.len(doc)
+out json.has(doc, "age")
+out json.has(doc, "missing")
+name := json.asString(json.get(doc, "name")) else { stop 2 }
+out name
+age := json.asInt(json.get(doc, "age")) else { stop 3 }
+out age
+score := json.asFloat(json.get(doc, "score")) else { stop 4 }
+out score
+ok := json.asBool(json.get(doc, "ok")) else { stop 5 }
+out ok
+out json.kind(json.get(doc, "none"))
+tags := json.get(doc, "tags")
+out json.len(tags)
+tag := json.asString(json.at(tags, 1)) else { stop 6 }
+out tag
+x := json.asInt(json.get(json.get(doc, "nested"), "x")) else { stop 7 }
+out x
+out json.get(doc, "missing")
+out json.stringify(doc)''', 'object\n7\ntrue\nfalse\nKenzie\n18\n9.5\ntrue\nnull\n2\nb\n1\nnull\n{"age":18,"name":"Kenzie","nested":{"x":1},"none":null,"ok":true,"score":9.5,"tags":["a","b"]}\n')
+add('json-array', r'''use json
+arr := json.parse("[1, 2, {{\"a\": \"世\"}}]") else { stop 1 }
+out json.kind(arr)
+out json.len(arr)
+out json.stringify(arr)
+v := json.parse("3") else { stop 2 }
+f := json.asFloat(v) else { stop 3 }
+out f''', 'array\n3\n[1,2,{"a":"世"}]\n3.0\n')
+add('json-unicode', r'''use json
+s := json.parse("\"a\\nb\\u4e16\\u754c\"") else { stop 1 }
+txt := json.asString(s) else { stop 2 }
+out txt
+out json.stringify(s)''', 'a\nb世界\n"a\\nb世界"\n')
+add('json-parse-bad', '''use json
+x := json.parse("{{bad}}") else {
+    out "parse gagal"
+    stop 0
+}
+out x''', 'parse gagal\n')
+add('json-parse-fail', '''use json
+x := json.parse("[1,]")''', '', 1, 'R306')
+add('json-as-int-fail', '''use json
+v := json.parse("1.5") else { stop 1 }
+x := json.asInt(v)''', '', 1, 'R306')
+add('text-pad-words', '''use text
+a := text.padStart("42", 5, "0") else { stop 1 }
+out a
+b := text.padEnd("ab", 5, "世界") else { stop 2 }
+out b
+c := text.padStart("x", 4) else { stop 3 }
+out c
+d := text.padStart("long", 2, "!") else { stop 4 }
+out d
+ws := text.words("  satu dua\\t tiga\\n世界  ")
+out len(ws)
+out ws[0]
+out ws[3]''', '00042\nab世界世\n   x\nlong\n4\nsatu\n世界\n')
+add('text-pad-bad', '''use text
+x := text.padStart("a", 3, "")''', '', 1, 'R306')
+add('text-pad-neg', '''use text
+x := text.padEnd("a", -1)''', '', 1, 'R306')
+add('file-copy-lines', '''use file
+ok := file.write("src.txt", "a\\r\\nb\\n") else { stop 1 }
+ok = file.copy("src.txt", "dst.txt") else { stop 2 }
+ls := file.lines("dst.txt") else { stop 3 }
+out len(ls)
+out ls[0]
+out ls[1]
+out file.exists("dst.txt")''', '2\na\nb\ntrue\n')
+add('file-copy-missing', '''use file
+ok := file.copy("no-such-src", "dst.txt")''', '', 1, 'R306')
+add('file-lines-missing', '''use file
+ls := file.lines("no-such-file")''', '', 1, 'R306')
 
 if __name__ == "__main__":
     results = [test(c, m) for c in cases for m in ('check', 'run')]

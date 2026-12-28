@@ -10,7 +10,8 @@ enum Op { ORKU_OPS(ENUM) Label, JumpTo, IfZero, IfOk, Call, Ret };
 #undef ENUM
 
 enum Kind { Unit, Bool, String, Float, Duration, List, Record, Range,
-            I8=8, I16=16, I32=32, I64=64, U8=108, U16=116, U32=132, U64=164 };
+            I8=8, JsonNull=9, Json=10, I16=16, I32=32, I64=64,
+            U8=108, U16=116, U32=132, U64=164 };
 enum Math { Add, Sub, Mul, Div, Rem, Equal, NotEqual, Less, LessEq, Greater, GreaterEq, Span };
 enum Library { Length, ParseInt, ReadFile, Abs, Min, Max, ToString, FileExists,
                FileWrite, FileAppend, TimeNow, TimeMonotonic, TextTrim, TextUpper,
@@ -21,7 +22,10 @@ enum Library { Length, ParseInt, ReadFile, Abs, Min, Max, ToString, FileExists,
                FileRemove, Base64Encode, Base64Decode, UrlEncode, UrlDecode,
                TextIndexOf, TextCount, TextChars, ListConcat, ListSum, ListFlatten,
                ListUnique, ListIndexOf, MathPowInt, MathIsqrt, TextRepeat, FileIsDir,
-               FileSize, FileRename };
+               FileSize, FileRename, TextSlice, TextLines, FileMkdir, FileRemoveDir,
+               FileListDir, JsonParse, JsonStringify, JsonKind, JsonGet, JsonAt, JsonLen,
+               JsonHas, JsonAsString, JsonAsInt, JsonAsFloat, JsonAsBool,
+               FileCopy, FileLines, TextPadStart, TextPadEnd, TextWords };
 struct Args {
     int dst, a, b, mode;
     unsigned long imm;

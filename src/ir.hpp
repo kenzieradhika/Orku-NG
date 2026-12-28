@@ -165,7 +165,17 @@ struct Lower {
                 {"list.indexOf",ListIndexOf},{"math.powInt",MathPowInt},
                 {"math.isqrt",MathIsqrt},{"text.repeat",TextRepeat},
                 {"file.isDir",FileIsDir},{"file.size",FileSize},
-                {"file.rename",FileRename}};
+                {"file.rename",FileRename},{"text.slice",TextSlice},
+                {"text.lines",TextLines},{"file.mkdir",FileMkdir},
+                {"file.removeDir",FileRemoveDir},{"file.listDir",FileListDir},
+                {"json.parse",JsonParse},{"json.stringify",JsonStringify},
+                {"json.kind",JsonKind},{"json.get",JsonGet},{"json.at",JsonAt},
+                {"json.len",JsonLen},{"json.has",JsonHas},
+                {"json.asString",JsonAsString},{"json.asInt",JsonAsInt},
+                {"json.asFloat",JsonAsFloat},{"json.asBool",JsonAsBool},
+                {"file.copy",FileCopy},{"file.lines",FileLines},
+                {"text.padStart",TextPadStart},{"text.padEnd",TextPadEnd},
+                {"text.words",TextWords}};
             int id=emit(Builtin,t,slot(),args.empty()?-1:args[0],
                         args.size()>1?args[1]:-1,lib.at(name));
             if(args.size()>2) fn.code.back().x.c=args[2];

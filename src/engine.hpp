@@ -83,8 +83,12 @@ struct Engine {
             "list.contains","path.join","path.dirname","path.basename","path.ext","path.isAbs",
             "os.env","os.cwd","hex.encode","hex.decode","base64.encode","base64.decode",
             "url.encode","url.decode","text.indexOf","text.count","text.chars","text.repeat",
-            "list.concat","list.sum","list.flatten","list.unique","list.indexOf",
-            "math.powInt","math.isqrt","file.isDir","file.size","file.rename"};
+            "text.slice","text.lines","list.concat","list.sum","list.flatten","list.unique",
+            "list.indexOf","math.powInt","math.isqrt","file.isDir","file.size","file.rename",
+            "file.mkdir","file.removeDir","file.listDir","file.copy","file.lines",
+            "text.padStart","text.padEnd","text.words","json.parse","json.stringify",
+            "json.kind","json.get","json.at","json.len","json.has","json.asString",
+            "json.asInt","json.asFloat","json.asBool"};
         if(!known.count(name)) fail(t,"E101","Fungsi tidak ditemukan "+name);
         if(name=="os.cwd"){
             require(args.empty(),t);
@@ -257,6 +261,79 @@ struct Engine {
             string r;r.reserve(a.str.size()*count);
             for(size_t i=0;i<count;i++) r+=a.str;
             return {"String",0,move(r)};
+        }
+        if(name=="text.slice"){
+            require(args.size()==3&&a.type=="String"&&args[1].type=="Int"&&args[2].type=="Int",t);
+            Value v("String");
+            if(checking) return v;
+            vector<size_t> cuts;
+            cuts.push_back(0);
+            for(size_t i=0;i<a.str.size();){
+                unsigned char c=(unsigned char)a.str[i];
+                size_t len=c<128?1:c<224?2:c<240?3:4;
+                if(i+len>a.str.size()) len=a.str.size()-i;
+                i+=len;cuts.push_back(i);
+            }
+            Wide lo=args[1].n,hi=args[2].n,n=(Wide)cuts.size()-1;
+            if(lo<0||hi<lo||hi>n){v.failed=true;return v;}
+            v.str=a.str.substr(cuts[(size_t)lo],cuts[(size_t)hi]-cuts[(size_t)lo]);
+            return v;
+        }
+        if(name=="text.padStart"||name=="text.padEnd"){
+            require((args.size()==2||args.size()==3)&&a.type=="String"&&args[1].type=="Int"&&
+                    (args.size()==2||args[2].type=="String"),t);
+            Value v("String");
+            if(checking) return v;
+            if(args[1].n<0){v.failed=true;return v;}
+            if(args.size()==3&&args[2].str.empty()){v.failed=true;return v;}
+            Wide cur=0;
+            for(unsigned char c:a.str) cur+=(c&192)!=128;
+            if(args[1].n<=cur) return a;
+            const string& fill=args.size()==3?args[2].str:string(" ");
+            Wide need=args[1].n-cur;
+            string pad;
+            for(size_t fi=0,added=0;added<(Wide)need;){
+                unsigned char c=(unsigned char)fill[fi];
+                size_t n=c<128?1:c<224?2:c<240?3:4;
+                if(fi+n>fill.size()) n=fill.size()-fi;
+                pad.append(fill,fi,n);
+                fi+=n;if(fi>=fill.size()) fi=0;
+                ++added;
+            }
+            v.str=name=="text.padStart"?pad+a.str:a.str+pad;
+            return v;
+        }
+        if(name=="text.words"){
+            require(args.size()==1&&a.type=="String",t);
+            Value v("[String]");
+            if(checking) return v;
+            auto ws=[](char c){return c==' '||c=='\t'||c=='\n'||c=='\r'||c=='\v'||c=='\f';};
+            size_t i=0;
+            while(i<a.str.size()){
+                while(i<a.str.size()&&ws(a.str[i])) ++i;
+                size_t j=i;
+                while(j<a.str.size()&&!ws(a.str[j])) ++j;
+                if(j>i) v.items.emplace_back("String",0,a.str.substr(i,j-i));
+                i=j;
+            }
+            return v;
+        }
+        if(name=="text.lines"){
+            require(args.size()==1&&a.type=="String",t);
+            Value v("[String]");
+            if(checking) return v;
+            auto push=[&](size_t start,size_t len){
+                if(len&&a.str[start+len-1]=='\r') --len;
+                v.items.emplace_back("String",0,a.str.substr(start,len));
+            };
+            if(a.str.empty()) return v;
+            size_t start=0;
+            while(start<a.str.size()){
+                auto nl=a.str.find('\n',start);
+                if(nl==string::npos){push(start,a.str.size()-start);break;}
+                push(start,nl-start);start=nl+1;
+            }
+            return v;
         }
         if(name=="list.reverse"){
             require(args.size()==1&&isList(a.type),t);
@@ -556,6 +633,178 @@ struct Engine {
             }
             return v;
         }
+        if(name=="file.mkdir"){
+            require(args.size()==1&&a.type=="String",t);
+            Value v("Bool");
+            if(!checking){
+                if(a.str.find('\0')!=string::npos){v.failed=true;return v;}
+                error_code ec;
+                std::filesystem::create_directory(std::filesystem::path(a.str),ec);
+                if(ec){v.failed=true;return v;}
+                error_code ec2;
+                if(std::filesystem::is_directory(std::filesystem::path(a.str),ec2)&&!ec2) v.n=1;
+                else v.failed=true;
+            }
+            return v;
+        }
+        if(name=="file.removeDir"){
+            require(args.size()==1&&a.type=="String",t);
+            Value v("Bool");
+            if(!checking){
+                if(a.str.find('\0')!=string::npos){v.failed=true;return v;}
+                error_code ec;
+                auto st=std::filesystem::symlink_status(std::filesystem::path(a.str),ec);
+                if(ec||!std::filesystem::is_directory(st)||std::filesystem::is_symlink(st)){
+                    v.failed=true;return v;
+                }
+                error_code ec2;
+                bool removed=std::filesystem::remove(std::filesystem::path(a.str),ec2);
+                if(ec2||!removed) v.failed=true;else v.n=1;
+            }
+            return v;
+        }
+        if(name=="file.listDir"){
+            require(args.size()==1&&a.type=="String",t);
+            Value v("[String]");
+            if(checking) return v;
+            if(a.str.find('\0')!=string::npos){v.failed=true;return v;}
+            error_code ec;
+            if(!std::filesystem::is_directory(std::filesystem::path(a.str),ec)||ec){
+                v.failed=true;return v;
+            }
+            vector<string> names;
+            for(std::filesystem::directory_iterator it(std::filesystem::path(a.str),ec),end;
+                !ec&&it!=end;it.increment(ec)){
+                string name=it->path().filename().string();
+                if(!validUTF(name)){v.failed=true;return v;}
+                names.push_back(move(name));
+            }
+            if(ec){v.failed=true;return v;}
+            sort(names.begin(),names.end());
+            for(auto& name:names) v.items.emplace_back("String",0,move(name));
+            return v;
+        }
+        if(name=="file.copy"){
+            require(args.size()==2&&a.type=="String"&&args[1].type=="String",t);
+            Value v("Bool");
+            if(!checking){
+                if(a.str.find('\0')!=string::npos||args[1].str.find('\0')!=string::npos){
+                    v.failed=true;return v;
+                }
+                error_code ec;
+                std::filesystem::copy_file(std::filesystem::path(a.str),
+                    std::filesystem::path(args[1].str),
+                    std::filesystem::copy_options::overwrite_existing,ec);
+                if(ec) v.failed=true;else v.n=1;
+            }
+            return v;
+        }
+        if(name=="file.lines"){
+            require(args.size()==1&&a.type=="String",t);
+            Value v("[String]");
+            if(checking) return v;
+            if(a.str.find('\0')!=string::npos){v.failed=true;return v;}
+            ifstream f(a.str,ios::binary);
+            if(!f){v.failed=true;return v;}
+            string content;
+            char buf[8192];
+            while(f.read(buf,sizeof buf)||f.gcount()) content.append(buf,f.gcount());
+            if(f.bad()||!validUTF(content)){v.failed=true;return v;}
+            auto push=[&](size_t start,size_t len){
+                if(len&&content[start+len-1]=='\r') --len;
+                v.items.emplace_back("String",0,content.substr(start,len));
+            };
+            if(content.empty()) return v;
+            size_t start=0;
+            while(start<content.size()){
+                auto nl=content.find('\n',start);
+                if(nl==string::npos){push(start,content.size()-start);break;}
+                push(start,nl-start);start=nl+1;
+            }
+            return v;
+        }
+        if(name=="json.parse"){
+            require(args.size()==1&&a.type=="String",t);
+            Value v("Json");
+            if(checking) return v;
+            Value out;
+            if(!jsonv::parse(a.str,out)){v.failed=true;return v;}
+            return out;
+        }
+        if(name=="json.stringify"){
+            require(args.size()==1&&a.type=="Json",t);
+            if(checking) return Value("String");
+            string s;
+            if(!jsonv::stringify(a,s)) fail(t,"R302","JSON tidak bisa dibuat");
+            return {"String",0,move(s)};
+        }
+        if(name=="json.kind"){
+            require(args.size()==1&&a.type=="Json",t);
+            if(checking) return Value("String");
+            static const char* kinds[]={"null","bool","number","number","string","array","object"};
+            return {"String",0,kinds[a.jkind]};
+        }
+        if(name=="json.get"){
+            require(args.size()==2&&a.type=="Json"&&args[1].type=="String",t);
+            if(checking) return Value("Json");
+            if(a.jkind==JObject){
+                auto it=a.fields.find(args[1].str);
+                if(it!=a.fields.end()) return it->second;
+            }
+            return jsonv::nullValue();
+        }
+        if(name=="json.at"){
+            require(args.size()==2&&a.type=="Json"&&args[1].type=="Int",t);
+            if(checking) return Value("Json");
+            if(a.jkind==JArray&&args[1].n>=0&&args[1].n<(Wide)a.items.size())
+                return a.items[(size_t)args[1].n];
+            return jsonv::nullValue();
+        }
+        if(name=="json.len"){
+            require(args.size()==1&&a.type=="Json",t);
+            if(checking) return Value("Int");
+            if(a.jkind==JArray) return {"Int",(Wide)a.items.size()};
+            if(a.jkind==JObject) return {"Int",(Wide)a.fields.size()};
+            if(a.jkind==JString){
+                Wide n=0;
+                for(unsigned char c:a.str) n+=(c&192)!=128;
+                return {"Int",n};
+            }
+            return {"Int",0};
+        }
+        if(name=="json.has"){
+            require(args.size()==2&&a.type=="Json"&&args[1].type=="String",t);
+            if(checking) return Value("Bool");
+            return {"Bool",a.jkind==JObject&&a.fields.count(args[1].str)!=0};
+        }
+        if(name=="json.asString"){
+            require(args.size()==1&&a.type=="Json",t);
+            Value v("String");
+            if(!checking){if(a.jkind==JString) v.str=a.str;else v.failed=true;}
+            return v;
+        }
+        if(name=="json.asInt"){
+            require(args.size()==1&&a.type=="Json",t);
+            Value v("Int");
+            if(!checking){if(a.jkind==JInt) v.n=a.n;else v.failed=true;}
+            return v;
+        }
+        if(name=="json.asFloat"){
+            require(args.size()==1&&a.type=="Json",t);
+            Value v("Float");
+            if(!checking){
+                if(a.jkind==JFloat) v.real=a.real;
+                else if(a.jkind==JInt) v.real=(double)a.n;
+                else v.failed=true;
+            }
+            return v;
+        }
+        if(name=="json.asBool"){
+            require(args.size()==1&&a.type=="Json",t);
+            Value v("Bool");
+            if(!checking){if(a.jkind==JBool) v.n=a.n;else v.failed=true;}
+            return v;
+        }
         require(args.size()==1,t);
         if(name=="math.abs"){
             require(a.type=="Int",t);
@@ -659,7 +908,10 @@ struct Engine {
         auto s=callee(a[0]);return s=="int"||s=="file.read"||s=="file.write"||s=="file.append"||
                s=="file.remove"||s=="text.split"||s=="list.slice"||s=="os.env"||s=="os.cwd"||
                s=="hex.decode"||s=="base64.decode"||s=="url.decode"||s=="file.size"||
-               s=="file.rename";
+               s=="file.rename"||s=="file.mkdir"||s=="file.removeDir"||s=="file.listDir"||
+               s=="file.copy"||s=="file.lines"||s=="text.slice"||s=="text.padStart"||
+               s=="text.padEnd"||s=="json.parse"||s=="json.asString"||s=="json.asInt"||
+               s=="json.asFloat"||s=="json.asBool";
     }
     Value eval(const Node& a,Env& env,string expected="",bool allowResult=false){
         auto value=evaluate(a,env,expected,allowResult);
@@ -924,7 +1176,8 @@ struct Engine {
             if(!names.insert(s).second||integers.count(s)||primitives.count(s)) fail(a.t,"E102","Nama duplikat");
             if(a.op=="use"){
                 if(s!="file"&&s!="math"&&s!="text"&&s!="time"&&s!="list"&&s!="path"&&
-                   s!="os"&&s!="hex"&&s!="base64"&&s!="url") fail(a.t,"E101","Modul tidak ditemukan");
+                   s!="os"&&s!="hex"&&s!="base64"&&s!="url"&&s!="json")
+                    fail(a.t,"E101","Modul tidak ditemukan");
                 modules.insert(s);
             }else if(a.op=="type") records[s]=&a;
             else {
