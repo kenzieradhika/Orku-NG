@@ -102,8 +102,7 @@ struct Decoder {
             if(!cursor.value(depth)) throw Invalid{};
             auto first=source.data()+begin,last=source.data()+cursor.i;
             if(ty=="Float"){
-                auto r=from_chars(first,last,v.real);
-                if(r.ec!=errc()||r.ptr!=last||!isfinite(v.real)) throw Invalid{};
+                if(!parseReal(first,last,v.real)) throw Invalid{};
             }else{
                 bool negative=*first=='-';
                 unsigned long long n=0;

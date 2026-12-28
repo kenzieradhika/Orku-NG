@@ -1,5 +1,32 @@
 #pragma once
 #include "parser.hpp"
+#include <bit>
+#include <cerrno>
+#include <cstdlib>
+#ifdef ORKU_PORTABLE
+namespace fixed_decimal {
+using Byte=unsigned char;
+using U=uint64_t;
+inline void bytes(char* out,const char* in,size_t size){copy_n(in,size,out);}
+#include "decimal.hpp"
+}
+#endif
+
+// Some libc++ targets provide only integer overloads of from_chars.
+// The lexer or JSON grammar has already checked the decimal spelling.
+inline bool parseReal(const char* begin,const char* end,double& number){
+#ifdef ORKU_PORTABLE
+    string input(begin,end);
+    char* last=nullptr;
+    errno=0;
+    number=strtod(input.c_str(),&last);
+    return last==input.c_str()+input.size()&&last!=input.c_str()&&isfinite(number)&&
+           !(errno==ERANGE&&number==0);
+#else
+    auto r=from_chars(begin,end,number);
+    return r.ec==errc()&&r.ptr==end&&isfinite(number);
+#endif
+}
 
 using Wide=__int128_t;
 const set<string> integers={"Int","u8","u16","u32","u64","i8","i16","i32"};
@@ -49,9 +76,14 @@ string display(const Value& v,Token t){
     if(v.type=="Float"){
         if(v.real==0) return "0.0";
         char buf[400];
+#ifdef ORKU_PORTABLE
+        int len=fixed_decimal::formatFloat(buf,bit_cast<uint64_t>(v.real));
+        return string(buf,len);
+#else
         auto r=to_chars(buf,buf+sizeof(buf),v.real,chars_format::fixed);
         string s(buf,r.ptr);
         return s.find('.')==string::npos?s+".0":s;
+#endif
     }
     if(v.type=="Duration") return to_string((long long)v.n)+"ms";
     if(integers.count(v.type)) return v.n<0?to_string((long long)v.n):to_string((unsigned long long)v.n);
@@ -61,7 +93,7 @@ Value numeric(Token t,string expected,bool negative=false){
     string s=t.s;
     if(s.find('.')!=string::npos){
         double d=0;
-        if(from_chars(s.data(),s.data()+s.size(),d).ec!=errc()) fail(t,"E201","Float di luar jangkauan");
+        if(!parseReal(s.data(),s.data()+s.size(),d)) fail(t,"E201","Float di luar jangkauan");
         return floating(t,negative?-d:d,"E201");
     }
     Wide n=0;

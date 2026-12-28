@@ -33,11 +33,11 @@ static int formatFloat(char* buf,U bits){
     int n=0;
     if(bits>>63) buf[n++]='-';
     int order=(bits>>52)&2047;
-    U mantissa=(bits&((1UL<<52)-1))+(order?1UL<<52:0);
+    U mantissa=(bits&((1ULL<<52)-1))+(order?1ULL<<52:0);
     int power=(order?order:1)-1075;
     Decimal x{},low{},high{},candidate{};
     x.make(mantissa,power);
-    low.make(mantissa*4-((order>1&&mantissa==(1UL<<52))?1:2),power-2);
+    low.make(mantissa*4-((order>1&&mantissa==(1ULL<<52))?1:2),power-2);
     high.make(mantissa*4+2,power-2);
     for(int i=1080;i<x.hi;i++) candidate.digit[i]=x.digit[i];
     int cut=1080;

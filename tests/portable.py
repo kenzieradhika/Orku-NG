@@ -59,3 +59,6 @@ with tempfile.TemporaryDirectory() as tmp:
         assert invoke('node', ROOT / 'tools/run-wasm.mjs', 'demo.wasm') == expected
     assert not list(work.glob('.orku-*'))
     print('REPL, unsupported operations, binary file I/O, 64-bit values and WebAssembly passed')
+    src.write_bytes(b'use json\nout 0.00000001\nout 123456789012345678901.0\nout valueOr(json.decode("1.25e2", 0.0), 0.0)\nout present(json.decode("1e9999", 0.0))')
+    assert invoke(cli, 'run', src) == b'0.00000001\n123456789012345683968.0\n125.0\nfalse\n'
+    print('Decimal formatting and JSON exponent checks passed')

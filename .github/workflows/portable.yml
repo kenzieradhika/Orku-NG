@@ -6,6 +6,7 @@ on:
       - 'runtime/**'
       - 'tests/**'
       - 'tools/run-wasm.mjs'
+      - 'tools/build-android.sh'
       - '.github/workflows/portable.yml'
   workflow_dispatch:
 
@@ -19,6 +20,10 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04-arm
+            arch: ARM64
+          - os: macos-15-intel
+            arch: X64
+          - os: macos-15
             arch: ARM64
           - os: windows-2022
             arch: X64
@@ -37,6 +42,12 @@ jobs:
           g++ --version
           g++ -std=c++20 -O2 -Wall -Wextra -pthread -DORKU_PORTABLE src/main.cpp -o orku-portable
           python3 tests/portable.py ./orku-portable
+      - name: Build and run on macOS
+        if: runner.os == 'macOS'
+        run: |
+          clang++ --version
+          clang++ -std=c++20 -O2 -pthread -DORKU_PORTABLE src/main.cpp -o orku-portable
+          python3 tests/portable.py ./orku-portable
       - name: Build and run on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -46,3 +57,34 @@ jobs:
           g++ -std=c++20 -O2 -Wall -Wextra -pthread -static -DORKU_PORTABLE src/main.cpp -o orku-portable.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/portable.py .\orku-portable.exe
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile Android ARM64 and x86-64
+        run: bash tools/build-android.sh
+      - name: Run Android x86-64 emulator tests
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          image="system-images;android-34;default;x86_64"
+          sdkmanager --install "emulator" "$image"
+          echo no | avdmanager create avd -n orku -k "$image"
+          sudo chown "$(id -un)" /dev/kvm
+          emulator @orku -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 90); do
+            if ! kill -0 "$pid"; then tail -80 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+            if [ "$(adb -e shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+              python3 tests/android.py build/android/orku-x86_64
+              exit 0
+            fi
+            sleep 4
+          done
+          tail -80 "$RUNNER_TEMP/emulator.log"
+          exit 1
