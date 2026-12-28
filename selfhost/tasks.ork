@@ -1,0 +1,94 @@
+// Linked handlers are process-local. On throw the generated landing pad
+// restores the caller frame and the compiler's snapshots of mutable bindings.
+resumeException(frame) -> { exitProcess(1) }
+installHandler(target) -> {
+    h := pool(40)
+    store(h,load(33554488))
+    store(h+8,target)
+    store(33554488,h)
+    give h
+}
+leaveHandler() -> { store(33554488,load(load(33554488))) }
+exceptionText(code) -> {
+    when same(code,"R301") { give "R301 Pembagi nol" }
+    when same(code,"R302") { give "R302 Overflow" }
+    when same(code,"R303") { give "R303 Indeks di luar batas" }
+    give code
+}
+throwText(message) -> {
+    h := load(33554488)
+    when h {
+        store(h+32,box(3,message))
+        leaveHandler()
+        resumeException(h)
+    }
+    fd := load(33554496)
+    when fd {
+        when not writeText(fd,message) { exitProcess(125) }
+        exitProcess(127)
+    }
+    writeText(2,message)
+    writeText(2,"\n")
+    exitProcess(1)
+}
+raiseValue(x) -> {
+    checkArg(x,3)
+    throwText(cat("R308 ",val(x)))
+}
+taskGroup() -> {
+    when load(33554496) { throwText("R309 together bertingkat tidak didukung") }
+    give pool(24)
+}
+startTask(group) -> {
+    when load(group+16) { give 0 }
+    fd := sys(319,"orku-task",1,0,0,0,0)
+    when fd<0 { store(group+16,1) give 0 }
+    pid := sys(57,0,0,0,0,0,0)
+    when pid<0 {
+        sys(3,fd,0,0,0,0,0)
+        store(group+16,1)
+        give 0
+    }
+    when not pid {
+        store(33554488,0)
+        store(33554496,fd)
+        give 1
+    }
+    node := pool(24)
+    store(node,pid)
+    store(node+8,fd)
+    when load(group) { store(load(group+8)+16,node) } otherwise { store(group,node) }
+    store(group+8,node)
+    give 0
+}
+finishTasks(group) -> {
+    item := load(group)
+    status := pool(8)
+    failure := 0
+    stopped := -1
+    loop {
+        when not item { break }
+        fd := load(item+8)
+        result := -4
+        loop {
+            when result!= -4 { break }
+            result = sys(61,load(item),status,0,0,0,0)
+        }
+        code := byte(status+1)
+        when result<0 or byte(status) { store(group+16,1) } otherwise {
+            when code==127 and not failure {
+                n := sys(8,fd,0,2,0,0,0)
+                when n<=0 or n>16777216 { store(group+16,1) } otherwise {
+                    failure = pool(n+1)
+                    when sys(17,fd,failure,n,0,0,0)!=n { store(group+16,1) }
+                }
+            }
+            when code<126 and stopped<0 { stopped = code }
+        }
+        sys(3,fd,0,0,0,0,0)
+        item = load(item+16)
+    }
+    when load(group+16) { throwText("R309 Tugas tidak dapat diselesaikan") }
+    when failure { throwText(failure) }
+    when stopped>=0 { exitProcess(stopped) }
+}

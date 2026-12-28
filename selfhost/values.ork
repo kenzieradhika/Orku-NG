@@ -1,6 +1,7 @@
 // Orku Core runtime. The RW page in the ELF holds the bump cursor,
 // slab limit, current source name and active line. Only data is writable.
 rtFail(code) -> {
+    when load(33554488) or load(33554496) { throwText(exceptionText(code)) }
     writeText(2, code)
     writeText(2, "  ")
     writeText(2, load(33554448))
@@ -78,6 +79,7 @@ printValue(v) -> {
     lineText(render(v))
 }
 inputValue(prompt) -> {
+    when load(33554496) { throwText("R309 ask tidak tersedia dalam tugas") }
     writeText(1, render(prompt))
     start := pool(65536)
     n := 0

@@ -1,0 +1,117 @@
+// Native exception ABI. Restore rsp/rbp, pass the boxed error in rax
+// and resume at the catch label. Only Core links this override.
+exceptionABI(c) -> {
+    symbol(c,c+32,"resumeException",here(c),1)
+    // mov rdx,[rsp+8]
+    emit(c,72) emit(c,139) emit(c,84) emit(c,36) emit(c,8)
+    // mov rsp,[rdx+16] / mov rbp,[rdx+24] / mov rax,[rdx+32]
+    emit(c,72) emit(c,139) emit(c,98) emit(c,16)
+    emit(c,72) emit(c,139) emit(c,106) emit(c,24)
+    emit(c,72) emit(c,139) emit(c,66) emit(c,32)
+    // jmp [rdx+8]
+    emit(c,255) emit(c,98) emit(c,8)
+}
+cleanHandlers(c,depth) -> {
+    n := load(c+240)
+    when n<=depth { give 0 }
+    push(c)
+    loop {
+        when n<=depth { break }
+        callUser(c,"leaveHandler",0)
+        n = n-1
+    }
+    emit(c,88)
+}
+lowerTry(c) -> {
+    scope := load(c+24)
+    entry := scope
+    snapshots := 0
+    loop {
+        when not entry { break }
+        when load(entry+24)<1000 {
+            reload(c,load(entry+16))
+            one(c,"duplicate")
+            slot := reserve(c,24)
+            store(slot,local(c))
+            store(slot+8,load(entry+16))
+            store(slot+16,snapshots)
+            snapshots = slot
+        }
+        entry = load(entry+8)
+    }
+    immediate(c,0)
+    target := load(c+8)+here(c)-8
+    one(c,"installHandler")
+    // mov [rax+16],rsp / mov [rax+24],rbp
+    emit(c,72) emit(c,137) emit(c,96) emit(c,16)
+    emit(c,72) emit(c,137) emit(c,104) emit(c,24)
+    store(c+240,load(c+240)+1)
+    done := coreBody(c)
+    store(c+240,load(c+240)-1)
+    callUser(c,"leaveHandler",0)
+    skip := jump(c)
+    need(c,"catch")
+    key := identifier(c)
+    store(target,4194304+here(c))
+    symbol(c,c+24,key,local(c),1003)
+    loop {
+        when not snapshots { break }
+        reload(c,load(snapshots))
+        localOp(c,137,load(snapshots+8))
+        snapshots = load(snapshots+16)
+    }
+    recovered := coreBody(c)
+    store(c+24,scope)
+    resolve(c,skip,here(c))
+    give done and recovered
+}
+lowerTogether(c) -> {
+    need(c,"{")
+    when same(peek(c),"}") { err(c,"E020") }
+    callUser(c,"taskGroup",0)
+    group := local(c)
+    loop {
+        when eat(c,"}") { break }
+        name := identifier(c)
+        needTask := findSymbol(load(c+120),name)
+        when not needTask or not same(peek(c),"(") { err(c,"E101") }
+        reload(c,group)
+        one(c,"startTask")
+        skip := conditional(c,132)
+        callCore(c,name,0)
+        arg(c,126)
+        callUser(c,"exitProcess",1)
+        resolve(c,skip,here(c))
+    }
+    reload(c,group)
+    one(c,"finishTasks")
+    give 0
+}
+// Encode U+0000 inside literals as modified UTF-8 so the lexer never
+// mistakes the middle of a string for EOF. lineText reverses it on output.
+encodeSource(c,s,n) -> {
+    dest := reserve(c,2*n+1)
+    q := dest
+    i := 0
+    quoted := 0
+    loop {
+        when i>=n { give dest }
+        ch := byte(s+i)
+        when ch==34 { quoted = not quoted }
+        when ch==92 and quoted and i+1<n and byte(s+i+1) {
+            poke(q,ch)
+            q = q+1
+            i = i+1
+            ch = byte(s+i)
+        }
+        when ch==0 {
+            when not quoted { abortBuild(c,"NUL outside string") }
+            poke(q,192)
+            q = q+1
+            ch = 128
+        }
+        poke(q,ch)
+        q = q+1
+        i = i+1
+    }
+}

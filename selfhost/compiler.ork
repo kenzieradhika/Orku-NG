@@ -778,6 +778,7 @@ compile(c, source) -> {
         definition(c)
     }
     } otherwise {
+        exceptionABI(c)
         coreDefs(c)
     }
     start := here(c)
@@ -881,9 +882,8 @@ main(args) -> {
     store(c + 56, path)
     s := alloc(1048576)
     n := readSource(path, s, 1048576)
-    when n < 0 or length(s) != n {
-        abortBuild(c, "cannot read source (1 MiB limit, no NUL)")
-    }
+    when n < 0 { abortBuild(c, "cannot read source (1 MiB limit)") }
+    when length(s)!=n { s = encodeSource(c,s,n) }
     rt := runtimeSource()
     rebuilding := same(command, "bootstrap")
     when rebuilding {

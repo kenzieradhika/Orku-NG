@@ -81,8 +81,18 @@ lineNumber(n) -> {
     writeText(1, "\n")
 }
 lineText(s) -> {
-    writeText(1, s)
-    writeText(1, "\n")
+    p := s
+    loop {
+        when not byte(p) { break }
+        when byte(p)==192 and byte(p+1)==128 {
+            writeBytes(1,s,p-s)
+            writeBytes(1,"",1)
+            p = p+2
+            s = p
+        } otherwise { p = p+1 }
+    }
+    writeText(1,s)
+    writeText(1,"\n")
 }
 readSource(path, dest, limit) -> {
     fd := sys(2, path, 0, 0, 0, 0, 0)
