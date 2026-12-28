@@ -1,4 +1,4 @@
-![Orku — Bahasa pemrograman native dari Indonesia](assets/banner.svg)
+![Orku — Bahasa pemrograman native dari Indonesia](assets/orku-banner.gif)
 
 # Orku NG
 
@@ -7,6 +7,21 @@
 Orku adalah bahasa pemrograman yang bisa dipakai dari satu file kecil sampai aplikasi dengan beberapa modul. Compiler dan runtime ditulis dalam Orku. Perintah `orku build` menghasilkan executable ELF langsung dari source, tanpa PHP, C++, assembler, atau linker eksternal.
 
 [Mulai](#mulai) · [Contoh program](#contoh-program) · [Perintah](#perintah) · [Panduan kontributor dan agen AI](orku.md) · [Spesifikasi awal](docs/Orku-v0.1.md) · [Logo](assets/orku.svg)
+
+## Belajar Orku
+
+[Sepuluh pelajaran untuk pengembang dan agen AI](SKILL/) mengikuti satu alur dari program pertama sampai verifikasi compiler. Mulai dari bab 01. Jika melanjutkan PR portabel atau Beta.1, baca juga bab 10.
+
+- [01 · Mulai dari checkout bersih](SKILL/01-mulai.md)
+- [02 · Menulis program Core](SKILL/02-core.md)
+- [03 · Tipe dan data](SKILL/03-tipe.md)
+- [04 · Membaca compiler](SKILL/04-compiler.md)
+- [05 · IR dan executable ELF](SKILL/05-elf.md)
+- [06 · Memori dan tugas paralel](SKILL/06-runtime.md)
+- [07 · Menambah pustaka standar](SKILL/07-pustaka.md)
+- [08 · Proyek dan alat pengembang](SKILL/08-proyek.md)
+- [09 · Web dan database](SKILL/09-web.md)
+- [10 · Bootstrap dan serah terima](SKILL/10-bootstrap.md)
 
 ## Mulai
 
