@@ -1,0 +1,84 @@
+// A signature starts with the result tag, followed by argument tags.
+// Zero denotes polymorphic values. The compiler and runtime share the tags.
+librarySpec(mod) -> {
+    when same(mod,"text") or same(mod,"string") {
+        give "textAPI trim:33 trimStart:33 trimEnd:33 upper:33 lower:33 normalize:33 words:63 byteLen:13 byteAt:131 at:331 chars:63 lines:63 splitLines:63 slice:3311 split:633 join:363 replace:3333 replaceAll:3333 replaceFirst:3333 repeat:331 contains:233 starts:233 ends:233 equalsIgnoreCase:233 compare:133 indexOf:133 count:133 padStart:3313 padEnd:3313"
+    }
+    when same(mod,"list") {
+        give "listAPI append:660 concat:666 reverse:66 slice:6611 sortInt:66 sortFloat:66 sortString:66 sortIntDesc:66 sortFloatDesc:66 sortStringDesc:66 contains:260 indexOf:160 binarySearch:160 min:06 max:06 insert:6610 removeAt:661 chunk:661 sum:06 flatten:66 unique:66"
+    }
+    when same(mod,"math") {
+        give "mathAPI min:000 max:000 abs:00 sign:11 gcd:111 lcm:111 isqrt:11 powInt:111 clamp:0000 floor:44 round:44 trunc:44 ceil:44 sqrt:44 pow:444"
+    }
+    when same(mod,"random") { give "randomAPI seed:21 int:111 bool:2 float:4" }
+    when same(mod,"time") { give "timeAPI now:1 nowMillis:1 nowSeconds:1 monotonic:1 sleep:21 iso:31 parseIso:13" }
+    when same(mod,"file") {
+        give "fileAPI read:33 write:233 append:233 create:233 exists:23 remove:23 mkdir:23 removeDir:23 rename:233 size:13 isDir:23 copy:233 lines:63 listDir:63 walk:63 glob:63"
+    }
+    when same(mod,"os") { give "osAPI cwd:3 chdir:23 args:6 env:33 setEnv:233 unsetEnv:23" }
+    when same(mod,"path") { give "pathAPI join:333 dirname:33 basename:33 ext:33 isAbs:23" }
+    when same(mod,"hex") { give "hexAPI encode:33 decode:33" }
+    when same(mod,"url") { give "urlAPI encode:33 decode:33" }
+    when same(mod,"base64") { give "base64API encode:33 decode:33" }
+    when same(mod,"json") { give "jsonAPI quote:33 valid:23 parse:03 stringify:30 kind:30 get:003 at:001 len:10 has:203 asString:30 asBool:20 asInt:10 asFloat:40" }
+    give 0
+}
+registerLibrary(c,name) -> {
+    spec := librarySpec(name)
+    when not spec { err(c,"E101") }
+    target := reserve(c,length(spec)+1)
+    i := 0
+    loop {
+        when byte(spec+i)==32 { break }
+        poke(target+i,byte(spec+i))
+        i = i+1
+    }
+    symbol(c,c+232,name,target,spec+i)
+}
+libraryCall(c,entry,n) -> {
+    need(c,".")
+    method := identifier(c)
+    p := load(entry+24)
+    loop {
+        when not byte(p) { err(c,"E101") }
+        p = p+1
+        start := p
+        loop { when byte(p)==58 { break } p = p+1 }
+        when same(method,span(start,p)) { break }
+        loop { when byte(p)<=32 { break } p = p+1 }
+    }
+    sig := span(p+1,signatureEnd(p+1))
+    ar := length(sig)-1
+    when eat(c,"(") {
+        when not eat(c,")") {
+            loop {
+                when n>=ar { err(c,"E200") }
+                want := byte(sig+n+1)-48
+                requireType(c,want,coreExpr(c,1,want))
+                push(c)
+                n = n+1
+                when eat(c,")") { break }
+                need(c,",")
+            }
+        }
+    }
+    when n==2 and (same(method,"padStart") or same(method,"padEnd")) {
+        textBox(c," ")
+        push(c)
+        n = 3
+    }
+    when n!=ar { err(c,"E200") }
+    loop { when n>=3 { break } arg(c,0) n = n+1 }
+    raw(c,method)
+    push(c)
+    raw(c,sig)
+    push(c)
+    callUser(c,load(entry+16),5)
+    give byte(sig)-48
+}
+signatureEnd(p) -> {
+    loop { when byte(p)<=32 { give p } p = p+1 }
+}
+compound(s) -> {
+    give same(s,"+=") or same(s,"-=") or same(s,"*=") or same(s,"/=") or same(s,"%=")
+}

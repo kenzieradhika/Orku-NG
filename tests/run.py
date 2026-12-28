@@ -14,7 +14,7 @@ def test(case, mode):
         for name, content in case.get('files', {}).items():
             assert Path(name).name == name
             Path(tmp, name).write_text(content, encoding='utf-8')
-        p = subprocess.run([ROOT / 'orku', mode, 'main.ork'], cwd=tmp,
+        p = subprocess.run([ROOT / 'orku', mode, 'main.ork', *(case.get('args', []) if mode == 'run' else [])], cwd=tmp,
                            input=case['stdin'].encode(), capture_output=True, timeout=5)
     diag = case['diagnostic']
     expected = (case['status'], case['stdout'].encode(), diag)

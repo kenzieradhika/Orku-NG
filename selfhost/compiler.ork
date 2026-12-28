@@ -30,7 +30,7 @@ letter(x) -> {
 pair(a, b) -> {
     when (a == 46 and b == 46) or (a == 124 and b == 62) or (a == 61 and b == 62) { give 1 }
     when b == 61 {
-        give a == 58 or a == 61 or a == 33 or a == 60 or a == 62
+        give a==43 or a==45 or a==42 or a==47 or a==37 or a == 58 or a == 61 or a == 33 or a == 60 or a == 62
     }
     give (a == 45 and b == 62) or (a == 58 and b == 58)
 }
@@ -830,9 +830,8 @@ defaultName(path) -> {
 execute(c) -> {
     fd := sys(319,"orku",1,0,0,0,0)
     when fd<0 or not writeBytes(fd,load(c+8),here(c)) { abortBuild(c,"memfd failed") }
-    argv := reserve(c,24)
-    store(argv,load(c+56))
-    sys(322,fd,"",argv,argv+16,4096,0)
+    argv := stack()+24
+    sys(322,fd,"",argv,stack()+16+8*load(stack()),4096,0)
     abortBuild(c,"execveat failed")
 }
 writeProgram(c,dest) -> {
@@ -871,7 +870,7 @@ main(args) -> {
         lineText("orku 0.1.0-alpha.4-selfhost")
         give 0
     }
-    when count != 3 and count != 5 {
+    when count != 3 and count != 5 and not (count>3 and same(load(args+16),"run")) {
         lineText("usage: orku build source.ork [-o dest] | check/run/ir source.ork | bootstrap compiler.ork runtime.ork dest")
         give 2
     }
@@ -897,7 +896,7 @@ main(args) -> {
     store(c + 88, rt)
     store(c+200,same(command,"ir"))
     compile(c, s)
-    when same(command,"run") and count==3 { execute(c) }
+    when same(command,"run") and count>=3 { execute(c) }
     when same(command,"ir") and count==3 { showIR(c) give 0 }
     when same(command, "check") and count == 3 { give 0 }
     when not rebuilding and not same(command, "build") { give 2 }

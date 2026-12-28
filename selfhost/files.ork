@@ -1,0 +1,175 @@
+// Linux filesystem and process primitives. Never follow directory symlinks
+// while walking. Directory entry names are copied before getdents reuses them.
+lastPart(s,ch) -> {
+    p := s
+    loop {
+        when not byte(p) { give s }
+        when byte(p)==ch { s = p+1 }
+        p = p+1
+    }
+}
+dirName(s) -> {
+    p := lastPart(s,47)
+    when p==s { give "." }
+    when p==s+1 { give "/" }
+    give span(s,p-1)
+}
+joinPath(a,b) -> {
+    when not byte(a) { give b }
+    loop { when byte(b)!=47 { break } b = b+1 }
+    when byte(a+length(a)-1)==47 { give cat(a,b) }
+    give cat(cat(a,"/"),b)
+}
+pathAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    s := val(a)
+    when same(m,"join") { give box(3,joinPath(s,val(b))) }
+    when same(m,"dirname") { give box(3,dirName(s)) }
+    when same(m,"isAbs") { give asBool(byte(s)==47) }
+    base := lastPart(s,47)
+    when same(m,"basename") { give box(3,base) }
+    p := lastPart(base,46)
+    when p<=base+1 { give box(3,"") }
+    give box(3,p-1)
+}
+success(ok) -> { when ok { give asBool(1) } give 0 }
+fileMode(st) -> { give byte(st+25)/16 }
+saveFile(path,data,flags) -> {
+    fd := sys(2,path,flags+65,420,0,0,0)
+    when fd<0 { give 0 }
+    ok := writeText(fd,data)
+    give sys(3,fd,0,0,0,0,0)==0 and ok
+}
+globMatch(s,pat) -> {
+    star := 0
+    start := 0
+    loop {
+        when byte(pat)==42 {
+            pat = pat+1
+            star = pat
+            start = s
+        } otherwise {
+            when not byte(s) { give not byte(pat) }
+            when byte(pat)==63 or byte(pat)==byte(s) {
+                pat = pat+1
+                s = s+1
+            } otherwise {
+                when not star { give 0 }
+                start = start+1
+                s = start
+                pat = star
+            }
+        }
+    }
+}
+readEntries(path,pattern,state,depth) -> {
+    when depth>64 { give 0 }
+    fd := sys(2,path,196608,0,0,0,0)
+    when fd<0 { give 0 }
+    buf := alloc(8192)
+    ok := 1
+    loop {
+        n := sys(217,fd,buf,8192,0,0,0)
+        when n<=0 { ok = n==0 break }
+        i := 0
+        loop {
+            when i>=n { break }
+            rec := buf+i
+            i = i+byte(rec+16)+256*byte(rec+17)
+            name := rec+19
+            when same(name,".") or same(name,"..") { next }
+            when pattern and not globMatch(name,pattern) { next }
+            full := joinPath(path,name)
+            entry := pool(16)
+            store(entry,load(state))
+            store(state,entry)
+            store(state+8,load(state+8)+1)
+            when depth or pattern { store(entry+8,full) } otherwise { store(entry+8,span(name,name+length(name))) }
+            when depth and byte(rec+18)==4 and not readEntries(full,0,state,depth+1) { ok = 0 break }
+        }
+        when not ok { break }
+    }
+    sys(3,fd,0,0,0,0,0)
+    release(buf,8192)
+    give ok
+}
+fileAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    p := val(a)
+    when same(m,"read") { give fileValue(a) }
+    when same(m,"exists") { give asBool(sys(21,p,0,0,0,0,0)==0) }
+    when same(m,"write") { give success(saveFile(p,val(b),512)) }
+    when same(m,"append") { give success(saveFile(p,val(b),1024)) }
+    when same(m,"create") { give asBool(saveFile(p,val(b),128)) }
+    when same(m,"rename") { give success(sys(82,p,val(b),0,0,0,0)==0) }
+    when same(m,"remove") { give success(sys(87,p,0,0,0,0,0)==0) }
+    when same(m,"mkdir") { give success(sys(83,p,493,0,0,0,0)==0) }
+    when same(m,"removeDir") { give success(sys(84,p,0,0,0,0,0)==0) }
+    when same(m,"copy") or same(m,"lines") {
+        content := fileValue(a)
+        when not content { give 0 }
+        when b { give success(saveFile(val(b),val(content),512)) }
+        give splitText(val(content),"","lines")
+    }
+    when same(m,"isDir") or same(m,"size") {
+        st := pool(144)
+        exists := sys(4,p,st,0,0,0,0)==0
+        when same(m,"isDir") { give asBool(exists and fileMode(st)==4) }
+        when not exists or fileMode(st)!=8 { give 0 }
+        give box(1,load(st+48))
+    }
+    pattern := 0
+    when same(m,"glob") { pattern = lastPart(p,47) p = dirName(p) }
+    state := pool(16)
+    when not readEntries(p,pattern,state,same(m,"walk")) { give 0 }
+    n := load(state+8)
+    v := vectorValue(6,n)
+    node := load(state)
+    loop {
+        when not node { give sortRange(v,0,n,1) }
+        addItem(v,box(3,load(node+8)))
+        node = load(node)
+    }
+}
+osAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    when same(m,"cwd") {
+        p := pool(4096)
+        when sys(79,p,4096,0,0,0,0)<0 { give 0 }
+        give box(3,p)
+    }
+    when same(m,"args") {
+        args := stack()
+        v := vectorValue(6,load(args))
+        i := 1
+        loop {
+            when i>=load(args) { give v }
+            addItem(v,box(3,load(args+8+i*8)))
+            i = i+1
+        }
+    }
+    key := val(a)
+    when same(m,"chdir") { give success(sys(80,key,0,0,0,0,0)==0) }
+    when not byte(key) or lastPart(key,61)!=key { give 0 }
+    when not same(m,"env") {
+        node := pool(24)
+        store(node,load(33554464))
+        store(node+8,key)
+        store(node+16,b)
+        store(33554464,node)
+        give asBool(1)
+    }
+    e := load(33554464)
+    loop {
+        when not e { break }
+        when same(load(e+8),key) { give load(e+16) }
+        e = load(e)
+    }
+    env := stack()+16+8*load(stack())
+    match := cat(key,"=")
+    loop {
+        when not load(env) { give 0 }
+        when prefix(load(env),match) { give box(3,load(env)+length(match)) }
+        env = env+8
+    }
+}

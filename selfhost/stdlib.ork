@@ -1,0 +1,417 @@
+// Primitive library ABI. Validate dynamic arguments before reading payloads.
+checkArgs(a,b,d,sig) -> {
+    when byte(sig+1)==0 { give 0 }
+    checkArg(a,byte(sig+1)-48)
+    when byte(sig+2)==0 { give 0 }
+    checkArg(b,byte(sig+2)-48)
+    when byte(sig+3) { checkArg(d,byte(sig+3)-48) }
+}
+checkArg(x,t) -> {
+    when not x { rtFail("R306") }
+    when t and load(x)!=t { rtFail("E200") }
+}
+span(a,b) -> {
+    when b<a { rtFail("R303") }
+    p := pool(b-a+1)
+    moveBytes(p,a,b-a)
+    give p
+}
+prefix(s,t) -> {
+    loop {
+        when not byte(t) { give 1 }
+        when byte(s)!=byte(t) { give 0 }
+        s = s+1
+        t = t+1
+    }
+}
+strCmp(a,b) -> {
+    loop {
+        when byte(a)<byte(b) { give -1 }
+        when byte(a)>byte(b) { give 1 }
+        when byte(a)==0 { give 0 }
+        a = a+1
+        b = b+1
+    }
+}
+white(ch) -> { give ch==32 or (ch>=9 and ch<=13) }
+charNext(p) -> {
+    when not byte(p) { give p }
+    p = p+1
+    loop {
+        when byte(p)<128 or byte(p)>=192 { give p }
+        p = p+1
+    }
+}
+changeCase(s,upper) -> {
+    p := span(s,s+length(s))
+    q := p
+    loop {
+        x := byte(q)
+        when not x { give p }
+        when upper and x>=97 and x<=122 { poke(q,x-32) }
+        when not upper and x>=65 and x<=90 { poke(q,x+32) }
+        q = q+1
+    }
+}
+listAt(v,i) -> { give load(val(v)+16+i*16) }
+addItem(v,x) -> { give appendValue(v,0,x) }
+joinText(v,sep) -> {
+    n := load(val(v))
+    i := 0
+    size := 1
+    loop {
+        when i>=n { break }
+        x := listAt(v,i)
+        checkArg(x,3)
+        size = size+length(val(x))+length(sep)
+        i = i+1
+    }
+    p := pool(size)
+    q := p
+    i = 0
+    loop {
+        when i>=n { give box(3,p) }
+        when i { q = moveBytes(q,sep,length(sep)) }
+        s := val(listAt(v,i))
+        q = moveBytes(q,s,length(s))
+        i = i+1
+    }
+}
+splitText(s,sep,m) -> {
+    words := same(m,"words") or same(m,"normalize")
+    chars := same(m,"chars")
+    lines := same(m,"lines") or same(m,"splitLines")
+    when lines { sep = "\n" }
+    when not words and not chars and not byte(sep) { give 0 }
+    v := vectorValue(6,length(s)+1)
+    p := s
+    loop {
+        when chars {
+            when not byte(p) { break }
+            q := charNext(p)
+            addItem(v,box(3,span(p,q)))
+            p = q
+            next
+        }
+        end := not byte(p)
+        when end or (words and white(byte(p))) or (not words and prefix(p,sep)) {
+            q := p
+            when lines and q>s and byte(q-1)==13 { q = q-1 }
+            when p>s or (not words and not (lines and end)) { addItem(v,box(3,span(s,q))) }
+            when end { break }
+            when words { p = p+1 } otherwise { p = p+length(sep) }
+            s = p
+            when same(m,"replaceFirst") { addItem(v,box(3,s)) break }
+        } otherwise { p = p+1 }
+    }
+    when same(m,"normalize") { give joinText(v," ") }
+    give v
+}
+textAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    s := val(a)
+    when same(m,"join") { give joinText(a,val(b)) }
+    end := s+length(s)
+    when same(m,"byteLen") { give box(1,end-s) }
+    when same(m,"byteAt") {
+        when val(b)<0 or val(b)>=end-s { give box(1,-1) }
+        give box(1,byte(s+val(b)))
+    }
+    when prefix(m,"trim") {
+        loop { when same(m,"trimEnd") or not white(byte(s)) { break } s = s+1 }
+        loop { when same(m,"trimStart") or end<=s or not white(byte(end-1)) { break } end = end-1 }
+        give box(3,span(s,end))
+    }
+    when same(m,"upper") or same(m,"lower") { give box(3,changeCase(s,same(m,"upper"))) }
+    when not b { give splitText(s,"",m) }
+    x := val(b)
+    when same(m,"at") or same(m,"slice") {
+        n := val(countValue(a))
+        y := x+1
+        when d {
+            y = val(d)
+            when x<0 { x = n+x }
+            when y<0 { y = n+y }
+        }
+        when x<0 or y<x or y>n {
+            when not d { rtFail("R303") }
+            give 0
+        }
+        loop { when not x { break } s = charNext(s) x = x-1 y = y-1 }
+        end = s
+        loop { when not y { break } end = charNext(end) y = y-1 }
+        give box(3,span(s,end))
+    }
+    when same(m,"repeat") or prefix(m,"pad") {
+        when same(m,"repeat") {
+            when x<0 or x>16777216 or (end-s)*x>16777216 { rtFail("R304") }
+            p := pool(1+(end-s)*x)
+            q := p
+            loop { when x==0 { give box(3,p) } q = moveBytes(q,s,end-s) x = x-1 }
+        }
+        when x<0 or x>4194304 or not byte(val(d)) { give 0 }
+        x = x-val(countValue(a))
+        when x<=0 { give a }
+        p := pool(x*(length(val(d))+1)+1)
+        q := p
+        r := val(d)
+        loop {
+            when not x { break }
+            stopAt := charNext(r)
+            q = moveBytes(q,r,stopAt-r)
+            r = stopAt
+            when not byte(r) { r = val(d) }
+            x = x-1
+        }
+        when same(m,"padStart") { give box(3,cat(p,s)) }
+        give box(3,cat(s,p))
+    }
+    when same(m,"split") { give splitText(s,x,m) }
+    when prefix(m,"replace") {
+        when not byte(x) { give a }
+        give joinText(splitText(s,x,m),val(d))
+    }
+    when same(m,"starts") { give asBool(prefix(s,x)) }
+    when same(m,"ends") { give asBool(end-s>=length(x) and same(end-length(x),x)) }
+    when same(m,"compare") { give box(1,strCmp(s,x)) }
+    when same(m,"equalsIgnoreCase") { give asBool(same(changeCase(s,0),changeCase(x,0))) }
+    i := 0
+    hits := 0
+    loop {
+        when prefix(s,x) {
+            when same(m,"contains") { give asBool(1) }
+            when same(m,"indexOf") { give box(1,i) }
+            when not byte(x) { break }
+            hits = hits+1
+            s = s+length(x)
+        } otherwise {
+            when not byte(s) { break }
+            s = charNext(s)
+        }
+        i = i+1
+    }
+    when same(m,"contains") { give asBool(0) }
+    when same(m,"indexOf") { give box(1,-1) }
+    give box(1,hits)
+}
+
+// Shared ordering for numeric functions, list sorting and directory listings.
+ordering(a,b) -> {
+    checkArg(b,load(a))
+    when load(a)==3 { give strCmp(val(a),val(b)) }
+    when load(a)!=1 and load(a)!=4 and load(a)!=2 { rtFail("E200") }
+    when truth(opValue(a,b,"==")) { give 0 }
+    when truth(opValue(a,b,"<")) { give -1 }
+    give 1
+}
+sortRange(v,l,r,desc) -> {
+    when r-l<2 { give v }
+    mid := (l+r)/2
+    sortRange(v,l,mid,desc)
+    sortRange(v,mid,r,desc)
+    tmp := pool((r-l)*8)
+    i := l
+    j := mid
+    k := 0
+    loop {
+        when i>=mid and j>=r { break }
+        when j>=r or (i<mid and ordering(listAt(v,i),listAt(v,j))*desc<=0) {
+            store(tmp+k*8,listAt(v,i))
+            i = i+1
+        } otherwise {
+            store(tmp+k*8,listAt(v,j))
+            j = j+1
+        }
+        k = k+1
+    }
+    loop {
+        when not k { give v }
+        k = k-1
+        store(val(v)+16+(l+k)*16,load(tmp+k*8))
+    }
+}
+extendList(dest,v,i,n) -> {
+    loop {
+        when i>=n { give dest }
+        addItem(dest,listAt(v,i))
+        i = i+1
+    }
+}
+listFind(v,x) -> {
+    i := 0
+    loop {
+        when i>=load(val(v)) { give -1 }
+        when not ordering(listAt(v,i),x) { give i }
+        i = i+1
+    }
+}
+listAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    n := load(val(a))
+    i := 0
+    x := 0
+    when b { x = val(b) }
+    when same(m,"slice") {
+        when x<0 or x>val(d) or val(d)>n { give 0 }
+        give extendList(vectorValue(6,val(d)-x),a,x,val(d))
+    }
+    when same(m,"concat") {
+        v := extendList(vectorValue(6,n+load(x)),a,0,n)
+        give extendList(v,b,0,load(x))
+    }
+    when same(m,"indexOf") { give box(1,listFind(a,b)) }
+    when same(m,"contains") { give asBool(listFind(a,b)>=0) }
+    when same(m,"binarySearch") {
+        loop {
+            when i>=n { give box(1,-1) }
+            mid := (i+n)/2
+            cmp := ordering(listAt(a,mid),b)
+            when not cmp { give box(1,mid) }
+            when cmp<0 { i = mid+1 } otherwise { n = mid }
+        }
+    }
+    when same(m,"flatten") {
+        size := 0
+        loop {
+            when i>=n { break }
+            item := listAt(a,i)
+            checkArg(item,6)
+            size = size+load(val(item))
+            i = i+1
+        }
+        flat := vectorValue(6,size)
+        i = 0
+        loop {
+            when i>=n { give flat }
+            item := listAt(a,i)
+            extendList(flat,item,0,load(val(item)))
+            i = i+1
+        }
+    }
+    dest := vectorValue(6,n+1)
+    when same(m,"append") { give addItem(extendList(dest,a,0,n),b) }
+    when same(m,"insert") or same(m,"removeAt") {
+        when x<0 or x>n or (not d and x==n) { give 0 }
+        extendList(dest,a,0,x)
+        when d { addItem(dest,d) } otherwise { x = x+1 }
+        give extendList(dest,a,x,n)
+    }
+    when same(m,"chunk") {
+        when x<=0 { give 0 }
+        loop {
+            when i>=n { give dest }
+            end := n
+            when x<n-i { end = i+x }
+            addItem(dest,extendList(vectorValue(6,end-i),a,i,end))
+            i = end
+        }
+    }
+    when prefix(m,"sort") {
+        dir := 1
+        when same(m+length(m)-4,"Desc") { dir = -1 }
+        give sortRange(extendList(dest,a,0,n),0,n,dir)
+    }
+    result := 0
+    when same(m,"sum") { result = box(1,0) }
+    loop {
+        when i==n {
+            when same(m,"unique") or same(m,"reverse") { give dest }
+            give result
+        }
+        item := listAt(a,i)
+        when same(m,"reverse") { addItem(dest,listAt(a,n-1-i)) }
+        when same(m,"unique") and listFind(dest,item)<0 { addItem(dest,item) }
+        when same(m,"sum") { result = opValue(result,item,"+") }
+        when same(m,"min") and (not result or ordering(item,result)<0) { result = item }
+        when same(m,"max") and (not result or ordering(item,result)>0) { result = item }
+        i = i+1
+    }
+}
+floatIntegral(x,m) -> {
+    mag := magnitude(x)
+    power := mag/4503599627370496-1023
+    when power>=52 { give box(4,x) }
+    whole := 0
+    when power>=0 {
+        factor := powTwo(52-power)
+        whole = mag/factor*factor
+    }
+    unit := 4607182418800017408
+    when same(m,"round") and fop(1,mag,whole)>=4602678819172646912 { whole = fop(0,whole,unit) }
+    when whole!=mag and ((x<0 and same(m,"floor")) or (x>=0 and same(m,"ceil"))) { whole = fop(0,whole,unit) }
+    when x<0 and whole { whole = whole+9223372036854775808 }
+    give box(4,whole)
+}
+rootFloat(x) -> {
+    when x<0 { give 0 }
+    when x==0 { give box(4,0) }
+    y := x/2+2303591209400008704
+    i := 0
+    loop {
+        z := fop(2,4602678819172646912,fop(0,y,fop(3,x,y)))
+        when y==z or i>40 { give floatBox(z) }
+        y = z
+        i = i+1
+    }
+}
+mathAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    x := val(a)
+    when load(a)!=1 and load(a)!=4 { rtFail("E200") }
+    when same(m,"abs") {
+        when load(a)==4 { give box(4,magnitude(x)) }
+        give absolute(a)
+    }
+    when same(m,"sign") { give box(1,(x>0)-(x<0)) }
+    when same(m,"isqrt") {
+        when x<0 { rtFail("R302") }
+        l := 0
+        r := 3037000500
+        loop {
+            when r-l<=1 { give box(1,l) }
+            mid := (l+r)/2
+            when mid*mid<=x { l = mid } otherwise { r = mid }
+        }
+    }
+    when same(m,"sqrt") { give rootFloat(x) }
+    when not b { give floatIntegral(x,m) }
+    y := val(b)
+    when same(m,"min") { when ordering(a,b)<0 { give a } give b }
+    when same(m,"max") { when ordering(a,b)>0 { give a } give b }
+    when same(m,"clamp") {
+        when ordering(a,b)<0 { give b }
+        when ordering(a,d)>0 { give d }
+        give a
+    }
+    when same(m,"powInt") or same(m,"pow") {
+        result := box(1,1)
+        when load(a)==4 {
+            when y==4602678819172646912 { give rootFloat(x) }
+            when magnitude(y)>=4881901996069617664 or val(floatIntegral(y,"trunc"))!=y { give 0 }
+            result = box(4,4607182418800017408)
+            when y<0 {
+                when magnitude(x)==0 { give 0 }
+                a = opValue(result,a,"/")
+            }
+            y = magnitude(y)
+            when y { y = (y%4503599627370496+4503599627370496)/powTwo(1075-y/4503599627370496) }
+        }
+        when y<0 { rtFail("R302") }
+        loop {
+            when y==0 { give result }
+            when y%2 { result = opValue(result,a,"*") }
+            y = y/2
+            when y { a = opValue(a,a,"*") }
+        }
+    }
+    x = val(absolute(a))
+    y = val(absolute(b))
+    loop {
+        when y==0 { break }
+        rem := x%y
+        x = y
+        y = rem
+    }
+    when same(m,"gcd") or not x { give box(1,x) }
+    give absolute(opValue(box(1,val(a)/x),b,"*"))
+}

@@ -1,0 +1,276 @@
+// JSON objects and arrays use immutable key/value vectors (tags 11 and 12).
+jsonQuote(s,compact) -> {
+    p := pool(6*length(s)+3)
+    poke(p,34)
+    q := p+1
+    loop {
+        ch := byte(s)
+        when not ch { poke(q,34) give p }
+        s = s+1
+        when ch<32 {
+            short := 0
+            when compact {
+                when ch==10 { short = 110 }
+                when ch==13 { short = 114 }
+                when ch==9 { short = 116 }
+                when ch==8 { short = 98 }
+                when ch==12 { short = 102 }
+            }
+            when short {
+                poke(q,92)
+                poke(q+1,short)
+                q = q+2
+            } otherwise { q = writeHex(moveBytes(q,"\\u00",4),ch,0) }
+        } otherwise {
+            when ch==34 or ch==92 { poke(q,92) q = q+1 }
+            poke(q,ch)
+            q = q+1
+        }
+    }
+}
+jsonSpace(p) -> {
+    loop {
+        ch := byte(p)
+        when ch!=32 and ch!=9 and ch!=10 and ch!=13 { give p }
+        p = p+1
+    }
+}
+jsonUnit(p) -> {
+    n := 0
+    i := 0
+    loop {
+        when i==4 { give n }
+        x := hexDigit(byte(p+i))
+        when x<0 { give -1 }
+        n = n*16+x
+        i = i+1
+    }
+}
+jsonString(cursor) -> {
+    p := load(cursor)
+    when byte(p)!=34 { give 0 }
+    p = p+1
+    end := p
+    loop {
+        when byte(end)<32 { give 0 }
+        when byte(end)==34 { break }
+        when byte(end)==92 {
+            end = end+1
+            when byte(end)<32 { give 0 }
+        }
+        end = end+1
+    }
+    dest := pool(end-p+1)
+    q := dest
+    loop {
+        when p>=end { store(cursor,end+1) give box(3,dest) }
+        ch := byte(p)
+        p = p+1
+        when ch==92 {
+            ch = byte(p)
+            p = p+1
+            when ch==117 {
+                ch = jsonUnit(p)
+                when ch<=0 or (ch>=56320 and ch<=57343) { give 0 }
+                p = p+4
+                when ch>=55296 and ch<56320 {
+                    when not prefix(p,"\\u") { give 0 }
+                    low := jsonUnit(p+2)
+                    when low<56320 or low>57343 { give 0 }
+                    ch = 65536+(ch-55296)*1024+low-56320
+                    p = p+6
+                }
+                when ch>=128 {
+                    when ch>=65536 {
+                        poke(q,240+ch/262144)
+                        poke(q+1,128+ch/4096%64)
+                        q = q+2
+                    } otherwise {
+                        when ch>=2048 { poke(q,224+ch/4096) q = q+1 }
+                    }
+                    when ch>=2048 { poke(q,128+ch/64%64) } otherwise { poke(q,192+ch/64) }
+                    q = q+1
+                    ch = 128+ch%64
+                }
+            } otherwise {
+                when ch!=34 and ch!=92 and ch!=47 {
+                    when ch==110 { ch = 10 } otherwise {
+                        when ch==114 { ch = 13 } otherwise {
+                            when ch==116 { ch = 9 } otherwise {
+                                when ch==98 { ch = 8 } otherwise {
+                                    when ch!=102 { give 0 }
+                                    ch = 12
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        poke(q,ch)
+        q = q+1
+    }
+}
+jsonDigit(p) -> { give byte(p)>=48 and byte(p)<=57 }
+jsonNumber(cursor) -> {
+    s := load(cursor)
+    p := s
+    when byte(p)==45 { p = p+1 }
+    when not jsonDigit(p) { give 0 }
+    when byte(p)==48 { p = p+1 } otherwise {
+        loop { when not jsonDigit(p) { break } p = p+1 }
+    }
+    decimal := 0
+    when byte(p)==46 {
+        decimal = 1
+        p = p+1
+        when not jsonDigit(p) { give 0 }
+        loop { when not jsonDigit(p) { break } p = p+1 }
+    }
+    when byte(p)==101 or byte(p)==69 {
+        decimal = 1
+        p = p+1
+        when byte(p)==45 or byte(p)==43 { p = p+1 }
+        when not jsonDigit(p) { give 0 }
+        loop { when not jsonDigit(p) { break } p = p+1 }
+    }
+    store(cursor,p)
+    token := span(s,p)
+    when not decimal {
+        num := convert(box(3,token))
+        when num { give num }
+    }
+    give box(13,token)
+}
+jsonLookup(v,key) -> {
+    when load(v)!=11 { give 0 }
+    i := 0
+    loop {
+        when i>=load(val(v)) { give 0 }
+        when same(key,load(val(v)+8+16*i)) { give listAt(v,i) }
+        i = i+1
+    }
+}
+jsonNode(cursor,depth) -> {
+    when depth>128 { give 0 }
+    p := jsonSpace(load(cursor))
+    store(cursor,p)
+    when byte(p)==34 { give jsonString(cursor) }
+    when prefix(p,"true") { store(cursor,p+4) give asBool(1) }
+    when prefix(p,"false") { store(cursor,p+5) give asBool(0) }
+    when prefix(p,"null") { store(cursor,p+4) give box(10,0) }
+    object := byte(p)==123
+    when not object and byte(p)!=91 { give jsonNumber(cursor) }
+    close := byte(p)+2
+    p = jsonSpace(p+1)
+    cap := 4
+    v := vectorValue(12-object,cap)
+    when byte(p)==close { store(cursor,p+1) give v }
+    loop {
+        key := 0
+        store(cursor,p)
+        when object {
+            name := jsonString(cursor)
+            when not name or jsonLookup(v,val(name)) { give 0 }
+            key = val(name)
+            p = jsonSpace(load(cursor))
+            when byte(p)!=58 { give 0 }
+            store(cursor,p+1)
+        }
+        x := jsonNode(cursor,depth+1)
+        when not x { give 0 }
+        n := load(val(v))
+        when n>=cap {
+            cap = cap*2
+            data := pool(8+16*cap)
+            moveBytes(data,val(v),8+16*n)
+            store(v+8,data)
+        }
+        appendValue(v,key,x)
+        when object {
+            q := val(v)+8+n*16
+            loop {
+                when n==0 or strCmp(load(q-16),key)<0 { break }
+                store(q,load(q-16))
+                store(q+8,load(q-8))
+                q = q-16
+                n = n-1
+            }
+            store(q,key)
+            store(q+8,x)
+        }
+        p = jsonSpace(load(cursor))
+        when byte(p)==close { store(cursor,p+1) give v }
+        when byte(p)!=44 { give 0 }
+        p = jsonSpace(p+1)
+    }
+}
+jsonRender(v) -> {
+    t := load(v)
+    when t==10 { give "null" }
+    when t==13 { give val(v) }
+    when t==3 { give jsonQuote(val(v),1) }
+    when t!=11 and t!=12 { give render(v) }
+    n := load(val(v))
+    parts := vectorValue(6,n)
+    i := 0
+    loop {
+        when i>=n { break }
+        item := jsonRender(listAt(v,i))
+        when t==11 { item = cat(jsonQuote(load(val(v)+8+i*16),1),cat(":",item)) }
+        addItem(parts,box(3,item))
+        i = i+1
+    }
+    body := val(joinText(parts,","))
+    when t==11 { give cat("{",cat(body,"}")) }
+    give cat("[",cat(body,"]"))
+}
+jsonAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    t := load(a)
+    x := val(a)
+    when same(m,"quote") { give box(3,jsonQuote(x,0)) }
+    when same(m,"parse") or same(m,"valid") {
+        cursor := pool(8)
+        store(cursor,x)
+        v := jsonNode(cursor,0)
+        when byte(jsonSpace(load(cursor))) { v = 0 }
+        when same(m,"valid") { give asBool(v!=0) }
+        give v
+    }
+    when same(m,"stringify") { give box(3,jsonRender(a)) }
+    when same(m,"kind") {
+        when t==10 { give box(3,"null") }
+        when t==11 { give box(3,"object") }
+        when t==12 { give box(3,"array") }
+        when t==3 { give box(3,"string") }
+        when t==2 { give box(3,"bool") }
+        give box(3,"number")
+    }
+    when same(m,"len") {
+        when t==11 or t==12 { give box(1,load(x)) }
+        give box(1,0)
+    }
+    when same(m,"has") { give asBool(jsonLookup(a,val(b))!=0) }
+    when same(m,"get") {
+        v := jsonLookup(a,val(b))
+        when v { give v }
+        give box(10,0)
+    }
+    when same(m,"at") {
+        when t!=12 or val(b)<0 or val(b)>=load(x) { give box(10,0) }
+        give listAt(a,val(b))
+    }
+    when same(m,"asFloat") and (t==13 or t==1) {
+        s := render(a)
+        negative := byte(s)==45
+        when negative { s = s+1 }
+        when length(s)>300 or lastPart(s,101)!=s or lastPart(s,69)!=s { give 0 }
+        when t==1 { s = cat(s,".0") }
+        f := readFloat(s)
+        when negative { give negate(f) }
+        give f
+    }
+    when t==byte(sig)-48 { give a }
+    give 0
+}

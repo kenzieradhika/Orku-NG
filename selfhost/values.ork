@@ -55,6 +55,8 @@ intText(n) -> {
     give end
 }
 render(v) -> {
+    when not v { rtFail("R306") }
+    when load(v)>=10 and load(v)<=13 { give jsonRender(v) }
     t := load(v)
     x := val(v)
     when t == 3 { give x }

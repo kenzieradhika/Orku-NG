@@ -214,20 +214,10 @@ interpolate(c,s) -> {
 callCore(c,name,n) -> {
     t := 0
     target := 0
-    when same(name,"math") or same(name,"file") {
-        need(c,".")
-        method := identifier(c)
-        when same(name,"math") and load(c+160) {
-            t = 1
-            when same(method,"min") { target = "minimum" }
-            when same(method,"max") { target = "maximum" }
-            when same(method,"abs") { target = "absolute" }
-        }
-        when same(name,"file") and load(c+168) and same(method,"read") {
-            target = "fileValue"
-            t = 3
-        }
-    } otherwise {
+    lib := findSymbol(load(c+232),name)
+    when lib { give libraryCall(c,lib,n) }
+    when same(name,"str") { target = "asText" t = 3 }
+    when not target {
         when same(name,"int") { target = "convert" t = 1 }
         when same(name,"len") { target = "countValue" t = 1 }
         e := findSymbol(load(c+120),name)
@@ -240,7 +230,8 @@ callCore(c,name,n) -> {
     when eat(c,"(") {
         when not eat(c,")") {
             loop {
-                coreExpr(c,1,0)
+                actual := coreExpr(c,1,0)
+                when same(name,"str") and actual>=6 and actual<=9 { err(c,"E200") }
                 push(c)
                 n = n+1
                 when eat(c,")") { break }
@@ -356,7 +347,7 @@ coreAtom(c,hint) -> {
         need(c,"{")
         give collection(c,7)
     }
-    when same(peek(c),"(") or same(s,"math") or same(s,"file") { give callCore(c,s,0) }
+    when same(peek(c),"(") or findSymbol(load(c+232),s) { give callCore(c,s,0) }
     entry := lookupCore(c,s)
     reload(c,load(entry+16))
     give load(entry+24)%1000
@@ -528,6 +519,8 @@ setCore(c) -> {
     t := 0
     entry := 0
     addr := 0
+    op := 0
+    old := 0
     when eat(c,":") { t = typeRef(c) }
     when eat(c,"::") { constant = 1 } otherwise {
         when not eat(c,":=") {
@@ -543,7 +536,11 @@ setCore(c) -> {
                 one(c,"loadWord")
                 t = 0
             }
-            need(c,"=")
+            when compound(peek(c)) {
+                old = local(c)
+                op = span(peek(c),peek(c)+1)
+                take(c)
+            } otherwise { need(c,"=") }
         }
     }
     store(c+152,constant)
@@ -559,6 +556,13 @@ setCore(c) -> {
         one(c,"rtFail")
     }
     resolve(c,skip,here(c))
+    when op {
+        rhs := local(c)
+        reload(c,old)
+        push(c)
+        reload(c,rhs)
+        combine(c,op)
+    }
     one(c,"duplicate")
     when decl {
         when findSymbol(load(c+24),name) { err(c,"E102") }
@@ -644,7 +648,7 @@ lowerStmt(c,statementRow) -> {
     }
     when kindAt(c)==1 {
         after := load(load(load(c)+16))
-        when same(after,":=") or same(after,"::") or same(after,":") or same(after,"=") or same(after,"[") or same(after,".") {
+        when not findSymbol(load(c+232),peek(c)) and (compound(after) or same(after,":=") or same(after,"::") or same(after,":") or same(after,"=") or same(after,"[") or same(after,".")) {
             setCore(c)
             give 0
         }
@@ -706,11 +710,7 @@ coreFunction(c) -> {
 coreDefs(c) -> {
     loop {
         when eat(c,"use") {
-            mod := identifier(c)
-            when same(mod,"math") { store(c+160,1) } otherwise {
-                when not same(mod,"file") { err(c,"E101") }
-                store(c+168,1)
-            }
+            registerLibrary(c,identifier(c))
             next
         }
         when eat(c,"type") {

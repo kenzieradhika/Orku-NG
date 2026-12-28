@@ -1,0 +1,246 @@
+hexDigit(ch) -> {
+    when ch>=48 and ch<=57 { give ch-48 }
+    when ch>=65 and ch<=70 { give ch-55 }
+    when ch>=97 and ch<=102 { give ch-87 }
+    give -1
+}
+writeHex(q,ch,upper) -> {
+    digitsTable := "0123456789abcdef"
+    when upper { digitsTable = "0123456789ABCDEF" }
+    poke(q,byte(digitsTable+ch/16))
+    poke(q+1,byte(digitsTable+ch%16))
+    give q+2
+}
+percentCodec(s,encode,url) -> {
+    p := pool(length(s)*3+1)
+    q := p
+    loop {
+        ch := byte(s)
+        when not ch { give box(3,p) }
+        s = s+1
+        when encode {
+            when url and ((ch>=48 and ch<=57) or (ch>=65 and ch<=90) or (ch>=97 and ch<=122) or ch==45 or ch==46 or ch==95 or ch==126) {
+                poke(q,ch)
+                q = q+1
+            } otherwise {
+                when url { poke(q,37) q = q+1 }
+                q = writeHex(q,ch,url)
+            }
+        } otherwise {
+            when not url or ch==37 {
+                when not url { s = s-1 }
+                hi := hexDigit(byte(s))
+                when hi<0 { give 0 }
+                lo := hexDigit(byte(s+1))
+                when lo<0 or hi*16+lo==0 { give 0 }
+                ch = hi*16+lo
+                s = s+2
+            }
+            poke(q,ch)
+            q = q+1
+        }
+    }
+}
+hexAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    give percentCodec(val(a),same(m,"encode"),0)
+}
+urlAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    give percentCodec(val(a),same(m,"encode"),1)
+}
+base64API(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    abc := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    s := val(a)
+    n := length(s)
+    p := pool(n*2+5)
+    q := p
+    bits := 0
+    scale := 1
+    when same(m,"encode") {
+        loop {
+            when not byte(s) { break }
+            bits = bits*256+byte(s)
+            scale = scale*256
+            s = s+1
+            loop {
+                when scale<64 { break }
+                scale = scale/64
+                poke(q,byte(abc+bits/scale))
+                q = q+1
+                bits = bits%scale
+            }
+        }
+        when scale>1 { poke(q,byte(abc+bits*64/scale)) q = q+1 }
+        loop { when (q-p)%4==0 { give box(3,p) } poke(q,61) q = q+1 }
+    }
+    when n%4 { give 0 }
+    loop {
+        when not byte(s) or byte(s)==61 { break }
+        i := 0
+        loop {
+            when i==64 { give 0 }
+            when byte(abc+i)==byte(s) { break }
+            i = i+1
+        }
+        bits = bits*64+i
+        scale = scale*64
+        when scale>=256 {
+            scale = scale/256
+            when not (bits/scale) { give 0 }
+            poke(q,bits/scale)
+            q = q+1
+            bits = bits%scale
+        }
+        s = s+1
+    }
+    when bits or length(s)>2 or (length(s)==2 and not same(s,"==")) { give 0 }
+    give box(3,p)
+}
+// SplitMix64 for reproducible simulations. Not for secrets.
+unsignedHalf(x) -> {
+    when x<0 { give magnitude(x)/2+4611686018427387904 }
+    give x/2
+}
+xorShift(x,k) -> {
+    y := unsignedHalf(x)/powTwo(k-1)
+    bit := 1
+    r := 0
+    loop {
+        when bit==0 { give r }
+        r = r+bit*((magnitude(x)%2+y%2)%2)
+        x = unsignedHalf(x)
+        y = y/2
+        bit = bit*2
+    }
+}
+randomAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    when same(m,"seed") {
+        store(33554472,val(a))
+        store(33554480,1)
+        give asBool(1)
+    }
+    when not load(33554480) {
+        when sys(318,33554472,8,0,0,0,0)!=8 { rtFail("R306") }
+        store(33554480,1)
+    }
+    z := load(33554472)+11400714819323198485
+    store(33554472,z)
+    z = xorShift(z,30)*13787848793156543929
+    z = xorShift(z,27)*10723151780598845931
+    z = xorShift(z,31)
+    when same(m,"bool") { give asBool(z<0) }
+    when same(m,"float") {
+        x := unsignedHalf(z)/1024
+        when x==0 { give box(4,0) }
+        exp := 1022
+        loop {
+            when x>=4503599627370496 { give floatBox(exp*4503599627370496+x-4503599627370496) }
+            exp = exp-1
+            x = x*2
+        }
+    }
+    when val(a)>val(b) { give 0 }
+    n := val(b)-val(a)+1
+    when n<0 {
+        when z<0 and z>=n { z = z-n }
+    } otherwise {
+        when n>0 {
+            half := unsignedHalf(z)%n
+            when half>=n-half { half = half-(n-half) } otherwise { half = half+half }
+            z = (half+magnitude(z)%2)%n
+        }
+    }
+    give box(1,val(a)+z)
+}
+leap(y) -> { give y%4==0 and (y%100!=0 or y%400==0) }
+monthDays(y,m) -> {
+    when m==2 { give 28+leap(y) }
+    when m==4 or m==6 or m==9 or m==11 { give 30 }
+    give 31
+}
+yearOffset(y) -> {
+    y = y-1
+    give y*365+y/4-y/100+y/400-719162
+}
+putDigits(p,x,k) -> {
+    loop {
+        when k<=0 { give 0 }
+        k = k-1
+        poke(p+k,48+x%10)
+        x = x/10
+    }
+}
+isoText(ms) -> {
+    when ms< -62135596800000 or ms>=253402300800000 { give 0 }
+    days := ms/86400000
+    when ms%86400000<0 { days = days-1 }
+    ms = ms-days*86400000
+    y := 1
+    high := 10000
+    loop {
+        when high-y<=1 { break }
+        mid := (high+y)/2
+        when yearOffset(mid)<=days { y = mid } otherwise { high = mid }
+    }
+    days = days-yearOffset(y)
+    m := 1
+    loop {
+        when days<monthDays(y,m) { break }
+        days = days-monthDays(y,m)
+        m = m+1
+    }
+    p := pool(25)
+    moveBytes(p,"0000-00-00T00:00:00.000Z",24)
+    putDigits(p,y,4)
+    putDigits(p+5,m,2)
+    putDigits(p+8,days+1,2)
+    putDigits(p+11,ms/3600000,2)
+    putDigits(p+14,ms/60000%60,2)
+    putDigits(p+17,ms/1000%60,2)
+    putDigits(p+20,ms%1000,3)
+    give box(3,p)
+}
+readDigits(p,k) -> {
+    n := 0
+    loop {
+        when not k { give n }
+        when byte(p)<48 or byte(p)>57 { give -1 }
+        n = n*10+byte(p)-48
+        k = k-1
+        p = p+1
+    }
+}
+parseIso(p) -> {
+    when length(p)==20 and byte(p+19)==90 { p = cat(span(p,p+19),".000Z") }
+    when length(p)!=24 { give 0 }
+    y := readDigits(p,4)
+    m := readDigits(p+5,2)
+    when y<1 or m<1 or m>12 { give 0 }
+    days := yearOffset(y)+readDigits(p+8,2)-1
+    loop {
+        when m==1 { break }
+        m = m-1
+        days = days+monthDays(y,m)
+    }
+    ms := days*86400000+readDigits(p+11,2)*3600000+readDigits(p+14,2)*60000+readDigits(p+17,2)*1000+readDigits(p+20,3)
+    iso := isoText(ms)
+    when not iso or not same(val(iso),p) { give 0 }
+    give box(1,ms)
+}
+timeAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    when same(m,"iso") { give isoText(val(a)) }
+    when same(m,"parseIso") { give parseIso(val(a)) }
+    when same(m,"sleep") {
+        when val(a)<0 { give 0 }
+        waitValue(a)
+        give asBool(1)
+    }
+    ts := pool(16)
+    when sys(228,same(m,"monotonic"),ts,0,0,0,0)<0 { give 0 }
+    when same(m,"nowSeconds") { give box(1,load(ts)) }
+    give box(1,load(ts)*1000+load(ts+8)/1000000)
+}
