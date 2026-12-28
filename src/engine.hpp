@@ -15,6 +15,18 @@ struct Exit {int status;};
 struct Engine {
     map<string,const Node*> functions,records;
     set<string> modules,active,called;
+    map<string,set<string>> enums;
+    bool variant(const Node& n) const {
+        return n.op=="field"&&n[0].op=="id"&&enums.count(n[0].t.s);
+    }
+    bool method(const Node& n) const {
+        return n.op=="field"&&functions.count(n.t.s)&&
+            (n[0].op!="id"||!modules.count(n[0].t.s));
+    }
+    Value typed(Value v) const {
+        v.variant=enums.count(v.type);
+        return v;
+    }
     map<vector<string>,string> signatures;
     // Inferred types are kept separately for each specialization.
     vector<string> scopeKey;
@@ -22,16 +34,18 @@ struct Engine {
     bool worker=false,checking=true,constant=false,inFunction=false;
     int loops=0,depth=0;
     string result;
+    string typeVariable,concreteType;
 
     void validType(string ty,Token t,bool unit=false){
         if(ty.empty()) return;
+        if(optionalType(ty)){validType(elementOf(ty),t);return;}
         if(isList(ty)){validType(inner(ty),t);return;}
         require((primitives.count(ty)&&(unit||ty!="Unit"))||integers.count(ty)||records.count(ty),t,"Tipe tidak dikenal "+ty);
     }
     void bind(Env& env,Token t,Value v,bool fixed=false,bool isConst=false){
         string s=t.s;
         if(!isConst&&isupper(s[0])) fail(t,"E010","Nama nilai harus dimulai huruf kecil atau _");
-        if(env.count(s)||functions.count(s)||records.count(s)||modules.count(s)||s=="len"||s=="int"||
+        if(env.count(s)||functions.count(s)||records.count(s)||modules.count(s)||s=="len"||s=="int"||s=="some"||s=="none"||s=="present"||s=="valueOr"||
            integers.count(canonical(s))||primitives.count(canonical(s))) fail(t,"E102","Nama sudah dipakai "+s);
         require(v.type!="Unit",t);
         env.emplace(s,Binding{move(v),fixed,isConst});
@@ -43,9 +57,9 @@ struct Engine {
         return b;
     }
     Value field(const Value& v,Token t){
-        require(records.count(v.type),t,"Diperlukan record");
+        require(records.count(v.type)&&!enums.count(v.type),t,"Diperlukan record");
         if(checking){
-            for(auto& f:records.at(v.type)->kids) if(f.t.s==t.s) return Value(canonical(f.type));
+            for(auto& f:records.at(v.type)->kids) if(f.t.s==t.s) return typed(Value(canonical(f.type)));
         }
         require(v.fields.count(t.s),t,"Field tidak dikenal "+t.s);
         return v.fields.at(t.s);
@@ -143,8 +157,29 @@ struct Engine {
         vector<string> sig{name};
         Env local;
         require(args.size()+1==f.kids.size(),f.t,"Jumlah argumen salah");
+        string concrete;
+        auto specialize=[&](string pattern){
+            if(wrapsType(pattern,f.generic)){
+                if(concrete.empty()) fail(f.t,"E202","Parameter tipe tidak dapat disimpulkan");
+                pattern.replace(pattern.rfind(f.generic),f.generic.size(),concrete);
+            }
+            return canonical(pattern);
+        };
         for(size_t i=0;i<args.size();i++){
-            auto ty=canonical(f[i].type);
+            if(wrapsType(f[i].type,f.generic)&&concrete.empty()){
+                auto pattern=f[i].type;
+                concrete=args[i].type;
+                while(pattern!=f.generic){
+                    if(isList(pattern)){
+                        require(isList(concrete),f[i].t);
+                        concrete=inner(concrete);pattern=inner(pattern);
+                    }else{
+                        require(optionalType(concrete),f[i].t);
+                        concrete=elementOf(concrete);pattern=elementOf(pattern);
+                    }
+                }
+            }
+            auto ty=specialize(f[i].type);
             validType(ty,f[i].t);
             require(ty.empty()||ty==args[i].type,f[i].t);
             sig.push_back(args[i].type);
@@ -154,16 +189,19 @@ struct Engine {
         auto old=result;
         bool was=inFunction;
         int outer=loops;
-        result=canonical(f.type);validType(result,f.t,true);
+        result=specialize(f.type);validType(result,f.t,true);
         if(checking){
             called.insert(name);
             if(active.count(name)){
+                if(!f.generic.empty()&&scopeKey!=sig) fail(f.t,"E202","Rekursi generik harus memakai tipe yang sama");
                 if(result.empty()||any_of(f.kids.begin(),f.kids.end()-1,[](auto& p){return p.type.empty();}))
                     fail(f.t,"E202","Rekursi perlu anotasi lengkap");
                 Value v(result);result=old;return v;
             }
             active.insert(name);
         }
+        auto savedVariable=typeVariable,savedType=concreteType;
+        typeVariable=f.generic;concreteType=concrete;
         auto outerKey=scopeKey;
         scopeKey=sig;
         loops=0;inFunction=true;
@@ -178,6 +216,7 @@ struct Engine {
             }else v=eval(body,local,result);
         }catch(Return& r){v=r.value;}
         catch(...){
+            typeVariable=move(savedVariable);concreteType=move(savedType);
             scopeKey=move(outerKey);loops=outer;inFunction=was;result=move(old);
             throw;
         }
@@ -185,12 +224,13 @@ struct Engine {
             require(result.empty()||result==v.type,f.t);
             signatures[sig]=v.type;active.erase(name);
         }
+        typeVariable=move(savedVariable);concreteType=move(savedType);
         scopeKey=outerKey;
         loops=outer;inFunction=was;result=old;
         return v;
     }
     string callee(const Node& a){
-        if(a.op=="id") return a.t.s;
+        if(a.op=="id"||method(a)) return a.t.s;
         require(a.op=="field"&&a[0].op=="id",a.t);
         if(!modules.count(a[0].t.s)) fail(a[0].t,"E101","Modul belum diimpor");
         return a[0].t.s+"."+a.t.s;
@@ -200,7 +240,7 @@ struct Engine {
         auto s=callee(a[0]);return s=="int"||s=="file.read"||s=="http.get";
     }
     Value eval(const Node& a,Env& env,string expected="",bool allowResult=false){
-        auto value=evaluate(a,env,expected,allowResult);
+        auto value=typed(evaluate(a,env,expected,allowResult));
         if(checking) inferred[scopeKey][&a]=value.type;
         return value;
     }
@@ -256,7 +296,7 @@ struct Engine {
             v.type="["+ty+"]";return v;
         }
         if(op=="new"){
-            if(!records.count(s)) fail(t,"E101","Tipe tidak ditemukan");
+            if(!records.count(s)||enums.count(s)) fail(t,"E101","Tipe record tidak ditemukan");
             Value v(s);
             auto& fs=records.at(s)->kids;
             for(auto& item:a.kids){
@@ -269,6 +309,11 @@ struct Engine {
             }
             require(v.fields.size()==fs.size(),t,"Field belum lengkap");
             return v;
+        }
+        if(variant(a)){
+            auto ty=a[0].t.s;
+            if(!enums.at(ty).count(s)) fail(t,"E101","Varian tidak dikenal "+ty+"."+s);
+            return Value(ty,0,ty+"."+s);
         }
         if(op=="field") return field(eval(a[0],env),t);
         if(op=="index"){
@@ -283,9 +328,36 @@ struct Engine {
             if(!allowResult&&fallible(a)) fail(t,"E200","Result perlu disimpan");
             auto name=callee(a[0]);
             auto f=functions.count(name)?functions.at(name):nullptr;
+            if(name=="none"){
+                require(a.kids.size()==1&&optionalType(expected),t,"none() perlu tipe Option[T]");
+                return Value(expected);
+            }
+            if(name=="some"){
+                require(a.kids.size()==2,t);
+                auto x=eval(a[1],env,optionalType(expected)?elementOf(expected):"");
+                require(x.type!="Unit",t);
+                Value option("Option["+x.type+"]");
+                if(!checking) option.items.push_back(move(x));
+                return option;
+            }
+            if(name=="present"||name=="valueOr"){
+                require(a.kids.size()==(name=="present"?2u:3u),t);
+                auto option=eval(a[1],env);
+                require(optionalType(option.type),t);
+                if(name=="present") return Value("Bool",!option.items.empty());
+                auto ty=elementOf(option.type);
+                auto fallback=eval(a[2],env,ty);
+                require(fallback.type==ty,t);
+                return option.items.empty()?fallback:option.items.front();
+            }
             vector<Value> args;
-            for(size_t i=1;i<a.kids.size();i++)
-                args.push_back(eval(a[i],env,f&&i<f->kids.size()?canonical((*f)[i-1].type):""));
+            if(method(a[0])) args.push_back(eval(a[0][0],env));
+            for(size_t i=1;i<a.kids.size();i++){
+                string hint;
+                if(f&&args.size()+1<f->kids.size()&&!wrapsType((*f)[args.size()].type,f->generic))
+                    hint=canonical((*f)[args.size()].type);
+                args.push_back(eval(a[i],env,hint));
+            }
             return f?invoke(*f,args):builtin(name,t,args);
         }
         fail(t,"E200","Diperlukan nilai");
@@ -332,7 +404,10 @@ struct Engine {
             Value tmp;
             auto ptr=op=="set"?&target(a[0],env,tmp):nullptr;
             auto& rhs=a[ptr?1:0];
-            string ty=ptr?ptr->type:canonical(a.type);
+            string annotation=a.type;
+            if(wrapsType(annotation,typeVariable))
+                annotation.replace(annotation.rfind(typeVariable),typeVariable.size(),concreteType);
+            string ty=ptr?ptr->type:canonical(annotation);
             validType(ty,t);
             Value x;
             if(op=="const"){
@@ -439,10 +514,16 @@ struct Engine {
         }else if(op=="check"){
             auto v=eval(a[0],env);
             bool closed=true;
+            set<string> covered;
+            if(a.type=="exhaustive"&&!enums.count(v.type)) fail(t,"E010","Cabang _ diperlukan");
             for(size_t i=1;i+1<a.kids.size();i++){
                 auto& arm=a[i];
                 auto& p=arm[0];
-                require(p.op=="lit"||(p.op=="id"&&lookup(env,p.t).constant)||
+                if(variant(p)){
+                    require(arm.t.s=="==",arm.t);
+                    if(!covered.insert(p.t.s).second) fail(p.t,"E102","Pola enum duplikat");
+                }
+                require(variant(p)||p.op=="lit"||(p.op=="id"&&lookup(env,p.t).constant)||
                         (p.op=="unary"&&p.t.s=="-"&&p[0].op=="lit"),p.t);
                 if(p.op=="lit"&&p.t.s[0]=='"'){
                     for(size_t k=0;k<p.t.s.size();++k) if(p.t.s[k]=='{'){
@@ -452,6 +533,10 @@ struct Engine {
                 auto match=binary(arm.t,v,eval(p,env,v.type),checking);
                 if(checking) closed=scoped(arm[1],env)&&closed;
                 else if(match.n) return scoped(arm[1],env);
+            }
+            if(a.type=="exhaustive"){
+                if(covered!=enums.at(v.type)) fail(t,"E203","Varian enum belum lengkap");
+                return closed;
             }
             return scoped(a.kids.back(),env)&&closed;
         }else if(op=="next"||op=="break"){
@@ -488,6 +573,7 @@ struct Engine {
         return false;
     }
     void validateRecord(string name,set<string>& seen){
+        if(enums.count(name)) return;
         auto& r=*records.at(name);
         if(active.count(name)) fail(r.t,"E202","Tipe siklik");
         if(!seen.insert(name).second) return;
@@ -497,13 +583,13 @@ struct Engine {
             if(isupper(field.t.s[0])) fail(field.t,"E010","Nama field tidak sah");
             if(!keys.insert(field.t.s).second) fail(field.t,"E102","Field duplikat");
             auto ty=canonical(field.type);validType(ty,field.t);
-            while(isList(ty)) ty=inner(ty);
+            while(isList(ty)||optionalType(ty)) ty=isList(ty)?inner(ty):elementOf(ty);
             if(records.count(ty)) validateRecord(ty,seen);
         }
         active.erase(name);
     }
     void check(const Node& root,bool allowUnusedGeneric=false){
-        set<string> names={"len","int","i64","f64"};
+        set<string> names={"len","int","i64","f64","some","none","present","valueOr","Option"};
         int phase=0;
         for(auto& a:root.kids){
             int next=a.op=="use"?0:(a.op=="fn"||a.op=="type")?1:2;
@@ -515,7 +601,13 @@ struct Engine {
             if(a.op=="use"){
                 if(s!="file"&&s!="math"&&s!="string"&&s!="time"&&s!="json"&&s!="http") fail(a.t,"E101","Modul tidak ditemukan");
                 modules.insert(s);
-            }else if(a.op=="type") records[s]=&a;
+            }else if(a.op=="type"){
+                records[s]=&a;
+                if(a.type=="enum"){
+                    for(auto& item:a.kids)
+                        if(!enums[s].insert(item.t.s).second) fail(item.t,"E102","Varian duplikat");
+                }
+            }
             else {
                 if(isupper(s[0])) fail(a.t,"E010","Nama fungsi harus dimulai huruf kecil atau _");
                 functions[s]=&a;
@@ -527,6 +619,13 @@ struct Engine {
         exec(root,env);
         for(auto& [name,f]:functions){
             vector<Value> args;
+            if(!f->generic.empty()){
+                auto& param=f->generic;
+                if(records.count(param)||primitives.count(param)||param=="Option") fail(f->t,"E102","Parameter tipe bertabrakan");
+                if(none_of(f->kids.begin(),f->kids.end()-1,[&](auto& p){return wrapsType(p.type,param);}))
+                    fail(f->t,"E202","Parameter tipe tidak dipakai sebagai masukan");
+                continue;
+            }
             bool typed=true;
             for(size_t i=0;i+1<f->kids.size();i++){
                 if((*f)[i].type.empty()) typed=false;
@@ -534,7 +633,7 @@ struct Engine {
             }
             if(typed) invoke(*f,args);
         }
-        for(auto& [name,f]:functions) if(!allowUnusedGeneric&&!called.count(name)) fail(f->t,"E202","Tipe parameter belum diketahui");
+        for(auto& [name,f]:functions) if(!allowUnusedGeneric&&f->generic.empty()&&!called.count(name)) fail(f->t,"E202","Tipe parameter belum diketahui");
     }
     int run(const Node& root){
         checking=false;

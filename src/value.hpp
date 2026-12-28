@@ -11,15 +11,23 @@ struct Value {
     double real=0;
     vector<Value> items;
     map<string,Value> fields;
-    bool failed=false;
+    bool failed=false,variant=false;
     Value(string type="Unit",Wide n=0,string str=""):type(type),n(n),str(move(str)){}
 };
 void require(bool ok,Token t,string msg="Tipe tidak cocok"){
     if(!ok) fail(t,"E200",msg);
 }
 bool isList(string ty){return ty.starts_with("[");}
+bool optionalType(const string& ty){return ty.starts_with("Option[");}
+string elementOf(const string& ty){return ty.substr(7,ty.size()-8);}
+bool wrapsType(string ty,const string& name){
+    if(name.empty()) return false;
+    while(isList(ty)||optionalType(ty)) ty=isList(ty)?ty.substr(1,ty.size()-2):elementOf(ty);
+    return ty==name;
+}
 string inner(string ty){return ty.substr(1,ty.size()-2);}
 string canonical(string ty){
+    if(optionalType(ty)) return "Option["+canonical(elementOf(ty))+"]";
     if(isList(ty)) return "["+canonical(inner(ty))+"]";
     return ty=="i64"?"Int":ty=="f64"?"Float":ty;
 }
@@ -35,6 +43,7 @@ Value floating(Token t,double d,string code="R302"){
     Value v("Float");v.real=d;return v;
 }
 string display(const Value& v,Token t){
+    if(v.variant) return v.str;
     if(v.type=="Bool") return v.n?"true":"false";
     if(v.type=="String") return v.str;
     if(v.type=="Float"){
@@ -77,7 +86,7 @@ Value binary(Token t,const Value& a,const Value& b,bool check){
     }
     bool fp=ty=="Float",num=integers.count(ty)||fp;
     if(priority.at(op)==4||priority.at(op)==5){
-        require(num||ty=="Duration"||(priority.at(op)==4&&(ty=="String"||ty=="Bool")),t);
+        require(num||ty=="Duration"||(priority.at(op)==4&&(ty=="String"||ty=="Bool"||a.variant)),t);
         auto compare=[&](const auto& x,const auto& y){
             if(op=="==") return x==y;
             if(op=="!=") return x!=y;
@@ -86,7 +95,7 @@ Value binary(Token t,const Value& a,const Value& b,bool check){
             if(op=="<=") return x<=y;
             return x>=y;
         };
-        return {"Bool",ty=="String"?compare(a.str,b.str):fp?compare(a.real,b.real):compare(a.n,b.n)};
+        return {"Bool",(ty=="String"||a.variant)?compare(a.str,b.str):fp?compare(a.real,b.real):compare(a.n,b.n)};
     }
     if(op=="+"&&ty=="String") return {"String",0,check?"":a.str+b.str};
     require(num&&(!fp||op!="%"),t);

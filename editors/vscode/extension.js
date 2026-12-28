@@ -7,13 +7,13 @@ const modules = {
     json: ['valid(text)', 'quote(text)'],
     http: ['serve(port, body)', 'get(port, path)']
 };
-const keywords = 'use type out ask give when otherwise check times each loop wait stop break next else try catch raise together and or not true false'.split(' ');
+const keywords = 'use type struct enum Option out ask give when otherwise check times each loop wait stop break next else try catch raise together and or not true false'.split(' ');
 
 function suggestions(prefix, source) {
     const match = prefix.match(/\b(\w+)\.\w*$/);
     if (match) return Object.hasOwn(modules, match[1]) ? modules[match[1]] : [];
     const locals = Array.from(source.matchAll(/^\s*([a-z_]\w*)\s*(?::|\([^)]*\)\s*(?::\s*\w+\s*)?->)/gm), m => m[1]);
-    return [...new Set([...keywords, ...Object.keys(modules), 'len(value)', 'int(text)', ...locals])];
+    return [...new Set([...keywords, ...Object.keys(modules), 'len(value)', 'int(text)', 'some(value)', 'none()', 'present(option)', 'valueOr(option, fallback)', ...locals])];
 }
 
 function activate(context) {

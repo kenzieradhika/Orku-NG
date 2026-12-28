@@ -104,6 +104,7 @@ struct Node {
     Token t;
     vector<Node> kids;
     string type;
+    string generic;
     Node(string op="",Token t={},vector<Node> kids={},string type=""):op(op),t(t),kids(move(kids)),type(type){}
     const Node& operator[](size_t i) const {return kids.at(i);}
 };
@@ -128,6 +129,10 @@ struct Parser {
     }
     string type(){
         Depth guard(depth,peek());
+        if(peek().s=="Option"&&peek(1).s=="["){
+            take();take();auto element=type();need("]");
+            return "Option["+element+"]";
+        }
         if(!eat("[")) return name().s;
         string a=type();need("]");return "["+a+"]";
     }
@@ -194,9 +199,11 @@ struct Parser {
         return b;
     }
     bool functionAhead(){
-        if(!ident(peek().s[0])||peek(1).s!="(") return false;
+        if(!ident(peek().s[0])) return false;
+        size_t start=peek(1).s=="["&&peek(3).s=="]"?4:1;
+        if(peek(start).s!="(") return false;
         int n=0;
-        for(size_t i=1;!peek(i).s.empty();++i){
+        for(size_t i=start;!peek(i).s.empty();++i){
             if(peek(i).s=="(") ++n;
             if(peek(i).s==")"&&!--n) return peek(i+1).s=="->"||peek(i+1).s==":";
         }
@@ -207,7 +214,18 @@ struct Parser {
         Token t=peek();string s=t.s;
         Node a(s,t);
         if(root&&eat("use")) return Node("use",peek().s.starts_with('"')?take():name());
-        if(root&&eat("type")){
+        if(root&&s=="enum"&&peek(2).s=="{"){
+            take();a.op="type";a.type="enum";a.t=name();
+            if(!isupper(a.t.s[0])) fail(a.t,"E010","Nama enum harus dimulai huruf besar");
+            need("{");
+            do{
+                a.kids.emplace_back("variant",name());
+                if(peek().s!="}"&&!eat(",")) need("\n");
+            }while(!eat("}"));
+            return a;
+        }
+        if(root&&(eat("type")||(s=="struct"&&peek(2).s=="{"&&eat("struct")))){
+            a.op="type";
             a.t=name();
             if(!isupper(a.t.s[0])) fail(a.t,"E010","Nama tipe harus dimulai huruf besar");
             need("{");
@@ -218,7 +236,13 @@ struct Parser {
             return a;
         }
         if(root&&!words.count(s)&&functionAhead()){
-            a.op="fn";a.t=name();need("(");
+            a.op="fn";a.t=name();
+            if(eat("[")){
+                a.generic=name().s;
+                if(!isupper(a.generic.front())) fail(t,"E010","Parameter tipe harus dimulai huruf besar");
+                need("]");
+            }
+            need("(");
             if(!eat(")")){
                 do{
                     Node p("param",name());
@@ -257,11 +281,16 @@ struct Parser {
         if(eat("check")){
             a.kids.push_back(expr(1,true));need("{");
             while(!eat("_")){
+                if(eat("}")){
+                    a.type="exhaustive";
+                    a.kids.emplace_back("block",t);
+                    return a;
+                }
                 Token op=peek();
                 if(set<string>{"==","!=","<",">","<=",">="}.count(op.s)) take();else op.s="==";
                 auto pattern=expr();need("=>");
                 a.kids.emplace_back("arm",op,vector<Node>{pattern,peek().s=="{"?block():stmt()});
-                need("\n");
+                if(peek().s!="}") need("\n");
             }
             need("=>");a.kids.push_back(peek().s=="{"?block():stmt());need("}");
             return a;

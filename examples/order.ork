@@ -1,0 +1,28 @@
+enum Status { Baru, Lunas, Batal }
+
+struct Pesanan {
+    harga Int
+    status Status
+}
+
+pertama[T](data: [T]): T -> data[0]
+total(p: Pesanan, jumlah: Int): Int -> p.harga * jumlah
+
+keterangan(s: Status): String -> {
+    check s {
+        Status.Baru => give "Belum dibayar"
+        Status.Lunas => give "Sudah dibayar"
+        Status.Batal => give "Dibatalkan"
+    }
+}
+
+pesanan := Pesanan {
+    harga: pertama([5000, 6000])
+    status: Status.Lunas
+}
+kupon: Option[Int] := none()
+out pertama(["Buku", "Pena"])
+out keterangan(pesanan.status)
+out pesanan.total(4) - valueOr(kupon, 0)
+kupon = some(2500)
+out pesanan.total(4) - valueOr(kupon, 0)

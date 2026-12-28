@@ -3,6 +3,8 @@
 #include <unistd.h>
 
 string inspectValue(const Value& v,Token at,bool nested=false){
+    if(v.variant) return v.str;
+    if(optionalType(v.type)) return v.items.empty()?"none()":"some("+inspectValue(v.items.front(),at,true)+")";
     if(v.type=="Range") return display(v.items.at(0),at)+".."+display(v.items.at(1),at);
     if(isList(v.type)){
         string result="[";

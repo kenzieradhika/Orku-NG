@@ -19,6 +19,34 @@ inline void dumpIR(const Program& p,ostream& out){
     }
 }
 
+// Discard frame holes left by constant folding and reachability analysis.
+// Parameters retain their ABI positions, including unused arguments. A Call
+// references a contiguous span. Text and Collection use a as a size, not a slot.
+inline void compactSlots(Function& fn){
+    vector<int> index(fn.slots,-1);
+    for(int i=0;i<fn.parameters;i++) index[i]=0;
+    auto visit=[&](Ins& ins,auto slot){
+        auto& x=ins.x;
+        if(x.dst>=0) slot(x.dst);
+        if(ins.op==Call){
+            if(x.b) slot(x.a);
+            else x.a=0;
+            return;
+        }
+        if(ins.op!=Text&&ins.op!=Collection&&x.a>=0) slot(x.a);
+        if(x.b>=0) slot(x.b);
+    };
+    for(auto& ins:fn.code){
+        visit(ins,[&](int n){index.at(n)=0;});
+        if(ins.op==Call)
+            for(int i=1;i<ins.x.b;++i) index.at(ins.x.a+i)=0;
+    }
+    int count=0;
+    for(auto& n:index) if(n>=0) n=count++;
+    for(auto& ins:fn.code) visit(ins,[&](int& n){n=index.at(n);});
+    fn.slots=count;
+}
+
 // Only literal temporaries are immutable. Never propagate through mutable
 // bindings or evaluate a failing operation on an unselected path.
 inline void optimize(Program& p){
@@ -67,5 +95,6 @@ inline void optimize(Program& p){
             kept.push_back(move(ins));
         }
         code=move(kept);
+        compactSlots(f);
     }
 }

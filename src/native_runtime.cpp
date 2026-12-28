@@ -293,7 +293,12 @@ OP(Builtin){
         return;
     }
     V a=f[d->a],v{};
-    if(d->mode==Sign) v=scalar((integer(a)>0)-(integer(a)<0));
+    if(d->mode==ValueOr){
+        copy(f[d->dst],a.heap->size?entries(a.heap)[0].value:f[d->b]);
+        return;
+    }
+    if(d->mode==Present) v=scalar(a.heap->size!=0,Bool);
+    else if(d->mode==Sign) v=scalar((integer(a)>0)-(integer(a)<0));
     else if(d->mode>=Upper){
         auto s=data(a.heap);
         U n=a.heap->size,l=0,r=n;

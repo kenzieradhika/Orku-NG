@@ -12,7 +12,7 @@ struct Ins {
     string text;
 };
 struct Function {
-    int slots=0;
+    int slots=0,parameters=0;
     vector<Ins> code;
     string name;
 };
@@ -104,6 +104,10 @@ struct Lower {
         }
         if(op=="id") return locals.at(s);
         if(op=="ask") return emit(Read,t,slot(),stringLit(a[0].t));
+        if(engine.variant(a)){
+            string label=a[0].t.s+"."+s;
+            return emit(Text,t,slot(),label.size(),-1,0,0,0,label);
+        }
         if(op=="field"||op=="index") return access(a,false);
         if(op=="unary"){
             if(s=="-"&&a[0].op=="lit"&&digit(a[0].t.s[0])) return literal(a[0].t,type(a),true);
@@ -134,9 +138,20 @@ struct Lower {
             string name=engine.callee(a[0]);
             Signature sig{name};
             vector<int> args;
+            if(engine.method(a[0])){
+                args.push_back(expr(a[0][0]));
+                sig.push_back(type(a[0][0]));
+            }
             for(size_t i=1;i<a.kids.size();++i){
                 args.push_back(expr(a[i]));sig.push_back(type(a[i]));
             }
+            if(name=="some"||name=="none"){
+                int option=emit(Collection,t,slot(),args.size(),-1,List);
+                if(!args.empty()) emit(Put,t,option,args[0]);
+                return option;
+            }
+            if(name=="present"||name=="valueOr")
+                return emit(Builtin,t,slot(),args[0],args.size()>1?args[1]:-1,name=="present"?Present:ValueOr);
             if(engine.functions.count(name)){
                 int first=fn.slots;
                 for(int arg:args) emit(Copy,t,slot(),arg);
@@ -215,6 +230,7 @@ struct Lower {
             else{
                 auto& f=*engine.functions.at(sig[0]);
                 for(size_t i=0;i+1<f.kids.size();++i) locals[f[i].t.s]=slot();
+                fn.parameters=fn.slots;
                 auto& body=f.kids.back();
                 if(body.op=="block") stmt(body);
                 else emit(Ret,body.t,-1,expr(body));

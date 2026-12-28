@@ -4,7 +4,7 @@
 
 int main(int argc,char** argv){
     if(argc==2&&string(argv[1])=="--version"){
-        cout<<"orku 0.1.0-alpha.4-dev\n";return 0;
+        cout<<"orku 0.1.0-alpha.5-dev\n";return 0;
     }
     if(argc==2&&string(argv[1])=="repl") return repl();
     if(argc>=2&&(string(argv[1])=="init"||string(argv[1])=="add"||string(argv[1])=="install")){

@@ -12,7 +12,7 @@ enum Op { ORKU_OPS(ENUM) Label, JumpTo, IfZero, IfOk, Call, Ret };
 enum Kind { Unit, Bool, String, Float, Duration, List, Record, Range,
             I8=8, I16=16, I32=32, I64=64, U8=108, U16=116, U32=132, U64=164 };
 enum Math { Add, Sub, Mul, Div, Rem, Equal, NotEqual, Less, LessEq, Greater, GreaterEq, Span };
-enum Library { Length, ParseInt, ReadFile, Abs, Min, Max, Upper, LowerCase, CharAt, Contains, Trim, Sign, Now, Exists, CreateFile, JsonValid, JsonQuote };
+enum Library { Length, ParseInt, ReadFile, Abs, Min, Max, Present, ValueOr, Upper, LowerCase, CharAt, Contains, Trim, Sign, Now, Exists, CreateFile, JsonValid, JsonQuote };
 struct Args {
     int dst, a, b, mode;
     unsigned long imm;
