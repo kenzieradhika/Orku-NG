@@ -23,6 +23,8 @@ Total Rp20000
 
 ## Fitur pengembangan
 
+[HTTPS dan WebSocket](docs/Transport.md) mencakup contoh autentikasi bearer dengan token dari variabel lingkungan. Untuk membangun CLI siapkan juga OpenSSL 3, pkg-config dan dependensi statis OpenSSL. Pada Debian 13 gunakan `libssl-dev`, `pkg-config`, `zlib1g-dev` dan `libzstd-dev`. Perintah `make test` memakai executable `openssl` untuk membuat sertifikat sementara.
+
 [API menu alpha.8](docs/Web.md) menunjukkan cara membuat, membaca, memperbarui, dan menghapus data di SQLite melalui HTTP lokal. Gunakan `./orku check examples/menu_api.ork` untuk memeriksa kode tanpa menjalankan server. Modul web, sqlite dan konversi JSON bertipe masih khusus interpreter. SQLite memerlukan `libsqlite3.so.0` dan glibc yang kompatibel untuk menjalankan contoh serta pengujian integrasi.
 
 [Alat pengembangan alpha.7](docs/DeveloperTools.md) mencakup formatter, lint, pengujian, benchmark, dokumentasi, debugger, LSP, dan katalog paket berversi. Coba `./orku --help`, `./orku test` dan `./orku debug examples/order.ork` setelah menjalankan `make`.

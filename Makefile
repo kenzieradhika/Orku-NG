@@ -1,9 +1,10 @@
 CXX ?= g++
+OPENSSL_LIBS ?= $(shell pkg-config --static --libs openssl)
 CXXFLAGS ?= -O2 -Wall -Wextra
-HEADERS = src/web.hpp src/sqlite.hpp src/json.hpp src/devtools.hpp src/http.hpp src/project.hpp src/corelib.hpp src/library.hpp src/repl.hpp src/parser.hpp src/engine.hpp src/value.hpp src/native_api.hpp src/ir.hpp src/optimizer.hpp
+HEADERS = src/transport.hpp src/websocket.hpp src/web.hpp src/sqlite.hpp src/json.hpp src/devtools.hpp src/http.hpp src/project.hpp src/corelib.hpp src/library.hpp src/repl.hpp src/parser.hpp src/engine.hpp src/value.hpp src/native_api.hpp src/ir.hpp src/optimizer.hpp
 .PHONY: test test-editor vsix clean
 orku: src/main.cpp src/codegen.hpp src/build.hpp $(HEADERS) build/resources.o
-	$(CXX) $(CXXFLAGS) -std=c++20 -pthread -static src/main.cpp build/resources.o -Wl,-z,noexecstack -o $@
+	$(CXX) $(CXXFLAGS) -std=c++20 -pthread -static src/main.cpp build/resources.o -Wl,-z,noexecstack $(OPENSSL_LIBS) -o $@
 build/runtime.o: src/native_runtime.cpp src/native_api.hpp src/decimal.hpp src/corelib.hpp
 	mkdir -p build
 	$(CXX) -Os -Wall -Wextra -std=c++20 -fpie -ffreestanding -fno-stack-protector -fno-exceptions -fno-rtti -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-jump-tables -c $< -o $@
@@ -20,6 +21,7 @@ test: orku
 	python3 tests/repl.py
 	python3 tests/toolkit.py
 	python3 tests/web.py
+	python3 tests/transport.py
 	python3 tests/core_types.py
 	python3 tests/devtools.py
 	./orku test

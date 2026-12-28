@@ -1,6 +1,6 @@
 # API lokal, JSON dan SQLite
 
-Fitur ini tersedia melalui `orku run` di Linux x86-64. Jalankan contoh dengan data percobaan. Server hanya mendengarkan 127.0.0.1, tidak memiliki autentikasi, dan melayani satu koneksi pada satu waktu. Proses lain di mesin yang sama dapat mengubah isi database melalui API.
+Fitur ini tersedia melalui `orku run` di Linux x86-64. Jalankan contoh dengan data percobaan. Contoh menu hanya mendengarkan 127.0.0.1, tanpa autentikasi, dan melayani satu koneksi pada satu waktu. Lihat [HTTPS, token dan WebSocket](Transport.md) untuk mengaktifkan fitur jaringan tambahan. Proses lain di mesin yang sama dapat mengubah isi database melalui API.
 
 ## Mencoba API menu
 
@@ -42,7 +42,7 @@ out web.serve(8080, 10)
 
 - `web.route(metode, jalur, fungsi)` menerima GET, POST, PUT, PATCH, DELETE. Fungsi menerima dua String berupa isi permintaan dan nilai satu parameter jalur terakhir. Jalur statis didahulukan. Parameter tetap dalam bentuk URL mentah. Query string diabaikan.
 - `web.before(fungsi)` mendaftarkan pemeriksaan berurutan dengan masukan metode dan jalur. Hasil Bool false menghentikan permintaan dengan 403 atau kode yang dipilih melalui `web.status`. Daftarkan pemeriksaan dan rute di tingkat program.
-- `web.serve(port, batas)` mengembalikan jumlah koneksi yang diterima. Port 1–65535, batas 1–1000000. Header maksimal 8 KiB, isi permintaan dan respons maksimal 1 MiB, UTF-8. Koneksi ditutup setelah satu permintaan. POST, PUT, PATCH perlu Content-Length. Tidak ada transfer chunked, keep-alive, atau TLS. Tenggat I/O per koneksi 5 detik. Waktu eksekusi fungsi Orku tidak dibatasi.
+- `web.serve(port, batas)` mengembalikan jumlah koneksi yang diterima. Port 1–65535, batas 1–1000000. Header maksimal 8 KiB, isi permintaan dan respons maksimal 1 MiB, UTF-8. Koneksi ditutup setelah satu permintaan. POST, PUT, PATCH perlu Content-Length. Tidak ada transfer chunked atau keep-alive. Untuk TLS gunakan web.https. Tenggat I/O per koneksi 5 detik. Waktu eksekusi fungsi Orku tidak dibatasi.
 - `web.header(nama)` mencari header tanpa membedakan kapitalisasi. Header yang tidak ada menghasilkan string kosong. `web.status(kode)` mengubah status respons aktif. Error runtime yang tidak ditangkap dalam fungsi menghasilkan respons generik 500. `stop` mengakhiri program.
 - `web.json(nilai)` mengembalikan JSON dan menetapkan tipe respons JSON. `web.render("<p>[[nama]]</p>", record)` menyisipkan field skalar dengan escaping HTML. Gunakan untuk teks di dalam elemen HTML, hindari konteks JavaScript, CSS dan URL.
 

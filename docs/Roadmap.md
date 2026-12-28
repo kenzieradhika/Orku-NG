@@ -9,7 +9,7 @@ Compiler utama masih menggunakan C++20 di Linux x86-64. Seed baru dapat menerjem
 | alpha.5 | Sistem tipe awal, pola enum, metode melalui fungsi, optimasi frame, tes paritas | Perluas pengujian generik, pola dan kompatibilitas |
 | alpha.6 | Interpreter dan ELF mendukung tugas dan penanganan error, termasuk pemulihan setelah gagal | Perluas pengujian batas sumber daya di lingkungan Linux berbeda |
 | alpha.7 | [CLI, debugger, LSP, katalog lokal berversi](DeveloperTools.md) | Pengujian UI editor, distribusi daring, resolusi dependensi transitif |
-| alpha.8 | [API lokal, routing, middleware, JSON bertipe, template, SQLite, migrasi, CRUD record](Web.md) | WebSocket, TLS, autentikasi, PostgreSQL, MySQL, relasi ORM dan dukungan native |
+| alpha.8 | [API lokal, routing, middleware, JSON bertipe, template, SQLite, migrasi, CRUD record](Web.md), [HTTPS, autentikasi bearer dan WebSocket](Transport.md) | PostgreSQL, MySQL, relasi ORM dan dukungan native |
 | alpha.9 | Linux x86-64 | Build dan tes Linux ARM64, Windows, macOS Intel dan ARM, WebAssembly, Android |
 | beta | Seed mencapai hasil yang sama selama tiga generasi | Bootstrap seluruh compiler, runtime, dan pengelola paket dengan Orku |
 | 1.0 | Draf Core dan pengujian otomatis | Bekukan spesifikasi dan ABI, verifikasi kompatibilitas, audit stabilitas, ukur performa dan memori, uji instalasi bersih dan artefak distribusi |

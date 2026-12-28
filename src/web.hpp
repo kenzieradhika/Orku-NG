@@ -1,5 +1,6 @@
 #pragma once
-#include "http.hpp"
+#include "transport.hpp"
+#include "websocket.hpp"
 #include "json.hpp"
 
 namespace web {
@@ -46,6 +47,7 @@ inline string render(const string& pattern,const Value& fields,Token t){
 }
 struct Request {
     string method,path,body;
+    bool http11=false;
     map<string,string> headers;
 };
 struct Response {
@@ -60,26 +62,19 @@ inline const map<int,string> reasons={
     {422,"Unprocessable Content"},{429,"Too Many Requests"},{431,"Request Header Fields Too Large"},
     {500,"Internal Server Error"},{503,"Service Unavailable"}
 };
-inline bool receivePart(Socket& peer,string& data,size_t maxBytes){
-    char chunk[4096];
-    if(!maxBytes||!peer.ready(POLLIN)) return false;
-    auto n=recv(peer.fd,chunk,min(maxBytes,sizeof chunk),MSG_DONTWAIT);
-    if(n<1) return false;
-    data.append(chunk,n);
-    return true;
-}
-inline int readRequest(Socket& peer,Request& request){
+inline int readRequest(Channel& peer,Request& request){
     string data;
     size_t end;
     while((end=data.find("\r\n\r\n"))==string::npos){
         if(data.size()>=8192) return 431;
-        if(!receivePart(peer,data,8192-data.size())) return 408;
+        if(!peer.readPart(data,8192-data.size())) return 408;
     }
     auto line=data.find("\r\n");
     auto first=data.find(' '),second=data.find(' ',first+1);
     if(first>=line||second>=line) return 400;
     string version=data.substr(second+1,line-second-1);
     if(version!="HTTP/1.1"&&version!="HTTP/1.0") return 400;
+    request.http11=version=="HTTP/1.1";
     request.method=data.substr(0,first);
     auto target=data.substr(first+1,second-first-1);
     if(!token(request.method)||!target.starts_with('/')||target.size()>4096) return 400;
@@ -113,16 +108,17 @@ inline int readRequest(Socket& peer,Request& request){
     request.body=data.substr(end+4);
     if(request.body.size()>size) return 400;
     while(request.body.size()<size){
-        if(!receivePart(peer,request.body,size-request.body.size())) return 408;
+        if(!peer.readPart(request.body,size-request.body.size())) return 408;
     }
     return validUTF(request.body)?0:400;
 }
-inline void sendResponse(Socket& peer,Response response){
+inline void sendResponse(Channel& peer,Response response){
     if(response.body.size()>limit) response={500,"text/plain","Internal Server Error"};
     if(response.status==204) response.body.clear();
     auto header="HTTP/1.1 "+to_string(response.status)+" "+reasons.at(response.status)+
         "\r\nConnection: close\r\nContent-Type: "+response.type+
         "\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n";
+    if(response.status==401) header+="WWW-Authenticate: Bearer\r\n";
     if(response.status!=204) header+="Content-Length: "+to_string(response.body.size())+"\r\n";
     peer.sendText(header+"\r\n"+response.body);
 }
@@ -135,10 +131,11 @@ struct App {
     vector<string> filters;
     Request request;
     Response response;
-    bool active=false;
+    bool active=false,upgraded=false;
+    string bearerEnv;
     void add(string method,string path,string handler,Token t){
         if(active) fail(t,"R312","Rute tidak dapat diubah saat menangani permintaan");
-        if(!set<string>{"GET","POST","PUT","PATCH","DELETE"}.count(method)||!path.starts_with('/'))
+        if(!set<string>{"GET","POST","PUT","PATCH","DELETE","WS"}.count(method)||!path.starts_with('/'))
             fail(t,"R312","Metode atau jalur tidak sah");
         for(unsigned char c:path) if(c<=32||c>=127||c=='?'||c=='#') fail(t,"R312","Jalur tidak sah");
         auto pos=path.find(':');
@@ -149,7 +146,7 @@ struct App {
             fail(t,"R312","Rute sudah ada");
         routes.push_back({method,prefix,handler,param});
     }
-    template<class Invoke> void dispatch(Invoke& invoke){
+    template<class Invoke> void dispatch(Invoke& invoke,Channel& peer,int port){
         for(auto& filter:filters){
             if(!invoke(filter,request.method,request.path).n){
                 if(response.status==200) response.status=403;
@@ -164,7 +161,27 @@ struct App {
                 auto param=request.path.substr(r.prefix.size());
                 if(dynamic?(param.empty()||param.find('/')!=string::npos):!param.empty()) continue;
                 matched=true;
-                if(r.method!=request.method) continue;
+                if(r.method=="WS"){
+                    if(request.method!="GET"||!request.headers.count("upgrade")) continue;
+                    auto& headers=request.headers;
+                    if(headers.count("origin")){
+                        string scheme=peer.established?"https://":"http://";
+                        string suffix=":"+to_string(port);
+                        if(headers["origin"]!=scheme+"127.0.0.1"+suffix&&headers["origin"]!=scheme+"localhost"+suffix){
+                            response.status=403;response.body="Forbidden";return;
+                        }
+                    }
+                    auto key=ws::acceptKey(headers["sec-websocket-key"]);
+                    if(!request.http11||!request.body.empty()||key.empty()||
+                       lowercase(headers["upgrade"])!="websocket"||headers["sec-websocket-version"]!="13"||
+                       !ws::hasUpgrade(headers["connection"])){
+                        response.status=400;response.body="Bad Request";return;
+                    }
+                    upgraded=true;
+                    ws::run(peer,key,[&](const string& message){return invoke(r.handler,message,param).str;});
+                    return;
+                }
+                if(r.method!=request.method||request.headers.count("upgrade")) continue;
                 response.body=invoke(r.handler,request.body,param).str;
                 return;
             }
@@ -172,8 +189,11 @@ struct App {
         response.status=matched?405:404;
         response.body=reasons.at(response.status);
     }
-    template<class Invoke> int serve(int port,int maximum,Token t,Invoke invoke){
+    template<class Invoke> int serve(int port,int maximum,Token t,SSL_CTX* ctx,Invoke invoke){
         if(active||routes.empty()) fail(t,"R312","Server aktif atau tidak memiliki rute");
+        if(!bearerEnv.empty()&&!ctx) fail(t,"R314","Bearer memerlukan HTTPS");
+        const char* secret=bearerEnv.empty()?nullptr:bearerSecret(bearerEnv,t);
+        PipeGuard guard(ctx!=nullptr);
         Socket server(socket(AF_INET,SOCK_STREAM|SOCK_NONBLOCK|SOCK_CLOEXEC,0));
         sockaddr_in addr{};
         addr.sin_family=AF_INET;
@@ -192,18 +212,21 @@ struct App {
         while(count<maximum){
             server.deadline=local_http::Clock::now()+chrono::seconds(5);
             if(!server.ready(POLLIN)) break;
-            Socket peer(accept4(server.fd,nullptr,nullptr,SOCK_CLOEXEC));
+            Channel peer(accept4(server.fd,nullptr,nullptr,SOCK_CLOEXEC|SOCK_NONBLOCK));
             if(peer.fd<0) fail(t,"R312","Gagal menerima koneksi");
             ++count;
-            request={};response={};
+            request={};response={};upgraded=false;
+            if(!peer.acceptTLS(ctx)) continue;
             int status=readRequest(peer,request);
+            if(!status&&secret&&!authorized(request.headers["authorization"],secret)) status=401;
             if(!status){
-                try{dispatch(invoke);}
+                try{dispatch(invoke,peer,port);}
                 catch(const Error& e){
                     if(!e.code.starts_with("R")) throw;
                     status=500;
                 }
             }
+            if(upgraded) continue;
             if(status) response={status,"text/plain; charset=utf-8",reasons.at(status)};
             sendResponse(peer,move(response));
         }

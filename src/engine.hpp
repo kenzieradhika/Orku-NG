@@ -95,14 +95,15 @@ struct Engine {
         }
         return {"String",0,r};
     }
-    Value registerWeb(const Node& call,Env& env,bool filter){
+    Value registerWeb(const Node& call,Env& env,bool filter,bool socket){
         Token t=call.t;
-        require(call.kids.size()==(filter?2u:4u),t,"Jumlah argumen salah");
+        require(call.kids.size()==(filter?2u:socket?3u:4u),t,"Jumlah argumen salah");
         auto& name=call.kids.back();
         require(name.op=="id"&&functions.count(name.t.s),t,"Diperlukan nama fungsi");
         Value method,path;
         if(!filter){
-            method=eval(call[1],env);path=eval(call[2],env);
+            method=socket?Value("String",0,"WS"):eval(call[1],env);
+            path=eval(call[socket?1:2],env);
             require(method.type=="String"&&path.type=="String",t);
         }
         if(checking){
@@ -116,12 +117,24 @@ struct Engine {
         return {};
     }
     Value webCall(const string& name,Token t,const vector<Value>& args){
-        if(name=="web.serve"){
-            require(args.size()==2&&args[0].type=="Int"&&args[1].type=="Int",t);
+        if(name=="web.requireBearer"){
+            require(args.size()==1&&args[0].type=="String",t);
+            if(!checking){
+                if(app.active||inFunction||args[0].str.empty()) fail(t,"R314","Konfigurasi bearer tidak sah");
+                app.bearerEnv=args[0].str;
+            }
+            return {};
+        }
+        if(name=="web.serve"||name=="web.https"){
+            bool tls=name=="web.https";
+            require(args.size()==(tls?4u:2u)&&args[0].type=="Int"&&args[1].type=="Int",t);
+            if(tls) require(args[2].type=="String"&&args[3].type=="String",t);
             if(checking) return Value("Int");
             if(args[0].n<1||args[0].n>65535||args[1].n<1||args[1].n>1000000)
                 fail(t,"R312","Port atau batas permintaan tidak sah");
-            return Value("Int",app.serve(int(args[0].n),int(args[1].n),t,
+            web::Context ctx(nullptr,SSL_CTX_free);
+            if(tls) ctx=web::serverContext(args[2].str,args[3].str,t);
+            return Value("Int",app.serve(int(args[0].n),int(args[1].n),t,ctx.get(),
                 [&](const string& handler,const string& a,const string& b){
                     return invoke(*functions.at(handler),{Value("String",0,a),Value("String",0,b)});
                 }));
@@ -407,7 +420,8 @@ struct Engine {
             if(!allowResult&&fallible(a)) fail(t,"E200","Result perlu disimpan");
             auto name=callee(a[0]);
             auto f=functions.count(name)?functions.at(name):nullptr;
-            if(name=="web.route"||name=="web.before") return registerWeb(a,env,name=="web.before");
+            if(name=="web.route"||name=="web.before"||name=="web.socket")
+                return registerWeb(a,env,name=="web.before",name=="web.socket");
             if(name=="none"){
                 require(a.kids.size()==1&&optionalType(expected),t,"none() perlu tipe Option[T]");
                 return Value(expected);
