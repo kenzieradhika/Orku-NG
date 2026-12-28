@@ -21,9 +21,9 @@ jobs:
         include:
           - os: ubuntu-24.04-arm
             arch: ARM64
-          - os: macos-15-intel
+          - os: macos-26-intel
             arch: X64
-          - os: macos-15
+          - os: macos-26
             arch: ARM64
           - os: windows-2022
             arch: X64
@@ -73,7 +73,15 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           image="system-images;android-34;default;x86_64"
           sdkmanager --install "emulator" "$image"
-          echo no | avdmanager create avd -n orku -k "$image"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force --name orku --device pixel_6 --package "$image" --path "$ANDROID_AVD_HOME/orku.avd" </dev/null
+          if [ ! -f "$ANDROID_AVD_HOME/orku.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$ANDROID_AVD_HOME/orku.avd" > "$ANDROID_AVD_HOME/orku.ini"
+          fi
+          test -s "$ANDROID_AVD_HOME/orku.avd/config.ini"
+          emulator -list-avds | grep -Fx orku
           sudo chown "$(id -un)" /dev/kvm
           emulator @orku -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           pid=$!
