@@ -1,8 +1,8 @@
 CXX ?= g++
 OPENSSL_LIBS ?= $(shell pkg-config --static --libs openssl)
 CXXFLAGS ?= -O2 -Wall -Wextra
-HEADERS = src/remote_db.hpp src/transport.hpp src/websocket.hpp src/web.hpp src/sqlite.hpp src/json.hpp src/devtools.hpp src/http.hpp src/project.hpp src/corelib.hpp src/library.hpp src/repl.hpp src/parser.hpp src/engine.hpp src/value.hpp src/native_api.hpp src/ir.hpp src/optimizer.hpp
-.PHONY: test test-live-db test-editor vsix clean
+HEADERS = src/wasm.hpp src/remote_db.hpp src/transport.hpp src/websocket.hpp src/web.hpp src/sqlite.hpp src/json.hpp src/devtools.hpp src/http.hpp src/project.hpp src/corelib.hpp src/library.hpp src/repl.hpp src/parser.hpp src/engine.hpp src/value.hpp src/native_api.hpp src/ir.hpp src/optimizer.hpp
+.PHONY: test test-wasm test-live-db test-editor vsix clean
 orku: src/main.cpp src/codegen.hpp src/build.hpp $(HEADERS) build/resources.o
 	$(CXX) $(CXXFLAGS) -std=c++20 -pthread -static src/main.cpp build/resources.o -Wl,-z,noexecstack $(OPENSSL_LIBS) -o $@
 build/runtime.o: src/native_runtime.cpp src/native_api.hpp src/decimal.hpp src/corelib.hpp
@@ -30,6 +30,8 @@ test: orku
 	./orku test
 	python3 tests/runtime.py
 	python3 tests/bootstrap.py
+test-wasm: orku
+	python3 tests/wasm.py
 test-live-db: orku
 	python3 tests/live_databases.py both
 test-editor: orku

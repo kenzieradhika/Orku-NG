@@ -17,14 +17,15 @@ struct Staging {
     }
 };
 
-inline void buildNative(const Program& program,fs::path source,fs::path dest){
+template<class Generate>
+inline void buildArtifact(fs::path source,fs::path dest,bool wasmTarget,Generate generate){
     if(dest.empty()){
         if(source.extension()!=".ork") throw runtime_error("Gunakan sumber .ork atau tentukan -o");
         dest=source;
-        dest.replace_extension();
+        dest.replace_extension(wasmTarget?".wasm":"");
     }
     dest=fs::absolute(dest);
-    constexpr string_view marker="Orku-NG native ELF v1";
+    string_view marker=wasmTarget?"Orku-NG wasm v1":"Orku-NG native ELF v1";
     // Never overwrite source, compiler, links, or unrelated user documents.
     if(fs::is_symlink(dest)) throw runtime_error("Target berupa symlink");
     if(fs::exists(dest)){
@@ -35,7 +36,7 @@ inline void buildNative(const Program& program,fs::path source,fs::path dest){
         prev.read(magic,4);
         prev.seekg(-streamoff(marker.size()),ios::end);
         string tail(marker.size(), ' ');
-        if(!prev.read(tail.data(),tail.size())||tail!=marker||string(magic,4)!="\177ELF")
+        if(!prev.read(tail.data(),tail.size())||tail!=marker||string(magic,4)!=(wasmTarget?string("\0asm",4):"\177ELF"))
             throw runtime_error("Target sudah ada. Pilih nama lain dengan -o");
     }
     Staging tmp(dest.parent_path());
@@ -43,9 +44,13 @@ inline void buildNative(const Program& program,fs::path source,fs::path dest){
     ofstream output;
     output.exceptions(ios::badbit|ios::failbit);
     output.open(exe,ios::binary);
-    X64{}.generate(program,source.string(),output);
-    output<<marker;
+    generate(output);
+    if(!wasmTarget) output<<marker;
     output.close();
-    fs::permissions(exe,fs::perms::owner_exec,fs::perm_options::add);
+    if(!wasmTarget) fs::permissions(exe,fs::perms::owner_exec,fs::perm_options::add);
     fs::rename(exe,dest);
+}
+
+inline void buildNative(const Program& program,fs::path source,fs::path dest){
+    buildArtifact(source,dest,false,[&](ostream& out){X64{}.generate(program,source.string(),out);});
 }

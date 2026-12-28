@@ -1,4 +1,6 @@
-# Toolkit Orku 0.1.0-alpha.8-dev
+# Toolkit Orku 0.1.0-alpha.9-dev
+
+Kolom build di bawah merujuk ke ELF Linux x86-64. Cakupan [target WebAssembly](WebAssembly.md) dicatat terpisah.
 
 Ekstensi eksperimental ini melengkapi draf Core. Gunakan Linux x86-64. Jalankan `make test` untuk menguji CLI, interpreter, native, dan bootstrap. Perintah `make test-editor` memerlukan Node.js.
 

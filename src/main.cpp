@@ -1,3 +1,4 @@
+#include "wasm.hpp"
 #include "devtools.hpp"
 
 static int usage(int status){
@@ -8,7 +9,7 @@ static int usage(int status){
           "       orku add name@1.2.3 --registry dir | list --registry dir\n"
           "       orku (run|check|ir|lint|doc|debug) main.ork\n"
           "       orku check --stdin main.ork\n"
-          "       orku build main.ork [-o target]\n"
+          "       orku build [--target wasm] main.ork [-o target]\n"
           "       orku fmt [--check|--write] main.ork\n"
           "       orku test [file.ork|directory]\n"
           "       orku bench main.ork [--runs 1..1000]\n";
@@ -16,7 +17,7 @@ static int usage(int status){
 }
 int main(int argc,char** argv){
     string cmd=argc>1?argv[1]:"",path=argc>2?argv[2]:"";
-    if(argc==2&&cmd=="--version"){cout<<"orku 0.1.0-alpha.8-dev\n";return 0;}
+    if(argc==2&&cmd=="--version"){cout<<"orku 0.1.0-alpha.9-dev\n";return 0;}
     if(argc==2&&cmd=="--help") return usage(0);
     if(argc==2&&cmd=="repl") return repl();
     try{
@@ -34,6 +35,8 @@ int main(int argc,char** argv){
         }
         bool fromStdin=cmd=="check"&&argc==4&&path=="--stdin";
         bool build=cmd=="build";
+        bool wasmTarget=build&&path=="--target"&&argc>=5&&string(argv[3])=="wasm";
+        if(wasmTarget){argv+=2;argc-=2;path=argv[2];}
         if(fromStdin) path=argv[3];
         else if(build){
             if(argc!=3&&!(argc==5&&string(argv[3])=="-o"&&argv[4][0])) return usage(2);
@@ -49,10 +52,13 @@ int main(int argc,char** argv){
         if(cmd=="doc"){dev::doc(Parser{lex(source)}.block(true),source);return 0;}
         if(cmd=="debug") return dev::debug(engine,root);
         if(build||cmd=="ir"){
-            auto program=Lower(engine).lower(root);
+            Lower lower(engine);
+            auto program=lower.lower(root);
             optimize(program);
             if(!build){dumpIR(program,cout);return 0;}
-            buildNative(program,path,argc==5?argv[4]:"");
+            string dest=argc==5?argv[4]:"";
+            if(wasmTarget) buildArtifact(path,dest,true,[&](ostream& out){wasm::Module(program,lower).generate(out);});
+            else buildNative(program,path,dest);
             return 0;
         }
         return engine.run(root);
