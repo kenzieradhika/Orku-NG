@@ -594,6 +594,54 @@ static V removeFile(Block* path){
     if(hasNul(path)) return failedKind(Bool);
     return sys(87,long(data(path)))==0?scalar(1,Bool):failedKind(Bool);
 }
+static bool statPath(Block* path,U& size,unsigned& mode){
+    if(hasNul(path)) return false;
+    alignas(16) char st[144];
+    if(sys(4,long(data(path)),long(st))!=0) return false;
+    mode=0;
+    for(int i=0;i<4;i++) mode|=((unsigned char)st[24+i])<<(8*i);
+    size=0;
+    for(int i=0;i<8;i++) size|=U((unsigned char)st[48+i])<<(8*i);
+    return true;
+}
+static V isDirFile(Block* path){
+    U size=0;unsigned mode=0;
+    if(!statPath(path,size,mode)) return scalar(0,Bool);
+    return scalar((mode&0170000)==0040000,Bool);
+}
+static V sizeFile(Block* path){
+    U size=0;unsigned mode=0;
+    if(!statPath(path,size,mode)||(mode&0170000)!=0100000||size>=(U(1)<<63))
+        return failedKind(I64);
+    return scalar(size);
+}
+static V renameFile(Block* from,Block* to){
+    if(hasNul(from)||hasNul(to)) return failedKind(Bool);
+    return sys(82,long(data(from)),long(data(to)))==0?scalar(1,Bool):failedKind(Bool);
+}
+static V powInt(V base,V exp,D* d){
+    I e=integer(exp);
+    if(e<0) error(d,"R302","Eksponen negatif");
+    long long b=(long long)integer(base),result=1;
+    while(e>0){
+        if(e&1){
+            if(__builtin_mul_overflow(result,b,&result)) error(d,"R302","Overflow pangkat");
+        }
+        e>>=1;
+        if(e&&__builtin_mul_overflow(b,b,&b)) error(d,"R302","Overflow pangkat");
+    }
+    return scalar(U(result),I64);
+}
+static V isqrtInt(V a,D* d){
+    I x=integer(a);
+    if(x<0) error(d,"R302","Angka negatif");
+    U n=U(x),lo=0,hi=U(1)<<32;
+    while(lo<hi){
+        U mid=(lo+hi+1)/2;
+        if(mid<=n/mid) lo=mid;else hi=mid-1;
+    }
+    return scalar(lo);
+}
 static U findBytes(const char* s,U n,const char* p,U m){
     if(!m) return 0;
     if(m>n) return U(-1);
@@ -630,6 +678,18 @@ static V textChars(Block* a){
     }
     return v;
 }
+static V textRepeat(Block* a,V count,D* d){
+    I c=integer(count);
+    if(c<0) error(d,"R304","Jumlah pengulangan negatif");
+    U n=a->size,m=U(c);
+    if(!n||!m) return text("",0);
+    if(m>U(-1)/n) error(d,"R302","String terlalu besar");
+    U outN=n*m;
+    V v=scalar(0,String);v.heap=block(outN+1);v.heap->size=outN;
+    char* dst=data(v.heap);const char* s=data(a);
+    for(U k=0;k<m;k++) bytes(dst+k*n,s,n);
+    return v;
+}
 static V listConcat(Block* a,Block* b){
     U an=a->size,bn=b->size,count=an+bn;
     V v=scalar(0,List);v.heap=block(sizeof(Entry)*count);v.heap->size=count;
@@ -640,6 +700,48 @@ static V listConcat(Block* a,Block* b){
         auto& e=entries(v.heap)[an+i];e.key=an+i;e.value=entries(b)[i].value;retain(e.value);
     }
     return v;
+}
+static V listSum(Block* a,D* d){
+    I sum=0;
+    for(U i=0;i<a->size;i++) sum+=integer(entries(a)[i].value);
+    return checked(sum,I64,d);
+}
+static V listFlatten(Block* a,D* d){
+    U total=0;
+    for(U i=0;i<a->size;i++){
+        U sub=entries(a)[i].value.heap->size;
+        if(total>U(-1)-sub) error(d,"R302","String terlalu besar");
+        total+=sub;
+    }
+    V v=scalar(0,List);v.heap=block(sizeof(Entry)*total);v.heap->size=total;
+    U pos=0;
+    for(U i=0;i<a->size;i++){
+        Block* sub=entries(a)[i].value.heap;
+        for(U j=0;j<sub->size;j++){
+            auto& e=entries(v.heap)[pos];e.key=pos;e.value=entries(sub)[j].value;retain(e.value);
+            ++pos;
+        }
+    }
+    return v;
+}
+static V listUnique(Block* a){
+    U n=a->size;
+    V v=scalar(0,List);v.heap=block(sizeof(Entry)*n);v.heap->size=0;
+    for(U i=0;i<n;i++){
+        V item=entries(a)[i].value;
+        bool seen=false;
+        for(U j=0;j<v.heap->size;j++)
+            if(valueEqual(entries(v.heap)[j].value,item)){seen=true;break;}
+        if(seen) continue;
+        auto& e=entries(v.heap)[v.heap->size];e.key=v.heap->size;e.value=item;
+        retain(e.value);++v.heap->size;
+    }
+    return v;
+}
+static V listIndexOf(Block* a,V key){
+    for(U i=0;i<a->size;i++)
+        if(valueEqual(entries(a)[i].value,key)) return scalar(i);
+    return scalar(-1);
 }
 static int b64val(char c){
     if(c>='A'&&c<='Z') return c-'A';
@@ -736,6 +838,9 @@ OP(Builtin){
     else if(m==OsCwd) v=cwdValue();
     else if(m==FileExists) v=existsFile(f[d->a].heap);
     else if(m==FileRemove) v=removeFile(f[d->a].heap);
+    else if(m==FileIsDir) v=isDirFile(f[d->a].heap);
+    else if(m==FileSize) v=sizeFile(f[d->a].heap);
+    else if(m==FileRename) v=renameFile(f[d->a].heap,f[d->b].heap);
     else if(m==FileWrite||m==FileAppend) v=writeFile(f[d->a].heap,f[d->b].heap,m==FileAppend);
     else{
         V a=f[d->a];
@@ -774,11 +879,18 @@ OP(Builtin){
             }
         }else if(m==Sign){
             I x=integer(a);v=scalar(x<0?-1:x>0?1:0);
-        }else if(m==TextIndexOf) v=textIndexOf(a.heap,f[d->b].heap);
+        }else if(m==MathPowInt) v=powInt(a,f[d->b],d);
+        else if(m==MathIsqrt) v=isqrtInt(a,d);
+        else if(m==TextIndexOf) v=textIndexOf(a.heap,f[d->b].heap);
         else if(m==TextCount) v=textCount(a.heap,f[d->b].heap);
         else if(m==TextChars) v=textChars(a.heap);
+        else if(m==TextRepeat) v=textRepeat(a.heap,f[d->b],d);
         else if(m==ListReverse) v=listReverse(a.heap);
         else if(m==ListConcat) v=listConcat(a.heap,f[d->b].heap);
+        else if(m==ListSum) v=listSum(a.heap,d);
+        else if(m==ListFlatten) v=listFlatten(a.heap,d);
+        else if(m==ListUnique) v=listUnique(a.heap);
+        else if(m==ListIndexOf) v=listIndexOf(a.heap,f[d->b]);
         else if(m==ListAppend) v=listAppend(a.heap,f[d->b]);
         else if(m==ListSlice) v=listSlice(a.heap,f[d->b],f[d->c]);
         else if(m==ListSortInt) v=listSortInt(a.heap);

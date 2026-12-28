@@ -160,7 +160,12 @@ struct Lower {
                 {"base64.decode",Base64Decode},{"url.encode",UrlEncode},
                 {"url.decode",UrlDecode},{"text.indexOf",TextIndexOf},
                 {"text.count",TextCount},{"text.chars",TextChars},
-                {"list.concat",ListConcat}};
+                {"list.concat",ListConcat},{"list.sum",ListSum},
+                {"list.flatten",ListFlatten},{"list.unique",ListUnique},
+                {"list.indexOf",ListIndexOf},{"math.powInt",MathPowInt},
+                {"math.isqrt",MathIsqrt},{"text.repeat",TextRepeat},
+                {"file.isDir",FileIsDir},{"file.size",FileSize},
+                {"file.rename",FileRename}};
             int id=emit(Builtin,t,slot(),args.empty()?-1:args[0],
                         args.size()>1?args[1]:-1,lib.at(name));
             if(args.size()>2) fn.code.back().x.c=args[2];

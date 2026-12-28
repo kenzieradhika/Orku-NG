@@ -82,7 +82,9 @@ struct Engine {
             "list.reverse","list.append","list.slice","list.sortInt","list.sortString",
             "list.contains","path.join","path.dirname","path.basename","path.ext","path.isAbs",
             "os.env","os.cwd","hex.encode","hex.decode","base64.encode","base64.decode",
-            "url.encode","url.decode","text.indexOf","text.count","text.chars","list.concat"};
+            "url.encode","url.decode","text.indexOf","text.count","text.chars","text.repeat",
+            "list.concat","list.sum","list.flatten","list.unique","list.indexOf",
+            "math.powInt","math.isqrt","file.isDir","file.size","file.rename"};
         if(!known.count(name)) fail(t,"E101","Fungsi tidak ditemukan "+name);
         if(name=="os.cwd"){
             require(args.empty(),t);
@@ -127,6 +129,32 @@ struct Engine {
         if(name=="math.sign"){
             require(args.size()==1&&a.type=="Int",t);
             return checking?Value("Int"):Value("Int",a.n<0?-1:a.n>0?1:0);
+        }
+        if(name=="math.powInt"){
+            require(args.size()==2&&a.type=="Int"&&args[1].type=="Int",t);
+            if(checking) return Value("Int");
+            long long base=(long long)a.n,e=(long long)args[1].n;
+            if(e<0) fail(t,"R302","Eksponen negatif");
+            long long result=1;
+            while(e>0){
+                if(e&1){
+                    if(__builtin_mul_overflow(result,base,&result)) fail(t,"R302","Overflow pangkat");
+                }
+                e>>=1;
+                if(e&&__builtin_mul_overflow(base,base,&base)) fail(t,"R302","Overflow pangkat");
+            }
+            return {"Int",result};
+        }
+        if(name=="math.isqrt"){
+            require(args.size()==1&&a.type=="Int",t);
+            if(checking) return Value("Int");
+            if(a.n<0) fail(t,"R302","Angka negatif");
+            unsigned long long n=(unsigned long long)a.n,lo=0,hi=1ULL<<32;
+            while(lo<hi){
+                auto mid=(lo+hi+1)/2;
+                if(mid<=n/mid) lo=mid;else hi=mid-1;
+            }
+            return {"Int",(Wide)lo};
         }
         if(name=="text.contains"||name=="text.starts"||name=="text.ends"){
             require(args.size()==2&&a.type=="String"&&args[1].type=="String",t);
@@ -219,6 +247,17 @@ struct Engine {
             }
             return v;
         }
+        if(name=="text.repeat"){
+            require(args.size()==2&&a.type=="String"&&args[1].type=="Int",t);
+            if(checking) return Value("String");
+            if(args[1].n<0) fail(t,"R304","Jumlah pengulangan negatif");
+            size_t count=(size_t)args[1].n;
+            if(a.str.empty()||!count) return {"String",0,""};
+            if(count>(size_t)-1/a.str.size()) fail(t,"R302","String terlalu besar");
+            string r;r.reserve(a.str.size()*count);
+            for(size_t i=0;i<count;i++) r+=a.str;
+            return {"String",0,move(r)};
+        }
         if(name=="list.reverse"){
             require(args.size()==1&&isList(a.type),t);
             if(checking) return Value(a.type);
@@ -228,6 +267,44 @@ struct Engine {
             require(args.size()==2&&isList(a.type)&&a.type==args[1].type,t);
             if(checking) return Value(a.type);
             Value v=a;v.items.insert(v.items.end(),args[1].items.begin(),args[1].items.end());return v;
+        }
+        if(name=="list.sum"){
+            require(args.size()==1&&a.type=="[Int]",t);
+            if(checking) return Value("Int");
+            Wide sum=0;for(auto& x:a.items) sum+=x.n;
+            return checked(t,"Int",sum);
+        }
+        if(name=="list.flatten"){
+            require(args.size()==1&&isList(a.type)&&isList(inner(a.type)),t);
+            if(checking) return Value(inner(a.type));
+            Value v(inner(a.type));
+            for(auto& sub:a.items)
+                v.items.insert(v.items.end(),sub.items.begin(),sub.items.end());
+            return v;
+        }
+        if(name=="list.unique"||name=="list.indexOf"){
+            auto ty=name=="list.unique"?inner(a.type):args.size()==2?args[1].type:"";
+            auto eqType=[&](const string& k){
+                return integers.count(k)||k=="Float"||k=="Bool"||k=="String"||k=="Duration";
+            };
+            require(isList(a.type)&&inner(a.type)==ty&&eqType(ty)&&
+                    (name=="list.unique"?args.size()==1:args.size()==2),t);
+            if(checking) return name=="list.unique"?Value(a.type):Value("Int");
+            auto eq=[&](const Value& x,const Value& y){
+                return ty=="String"?x.str==y.str:ty=="Float"?x.real==y.real:x.n==y.n;
+            };
+            if(name=="list.indexOf"){
+                for(size_t i=0;i<a.items.size();++i)
+                    if(eq(a.items[i],args[1])) return {"Int",(Wide)i};
+                return {"Int",-1};
+            }
+            Value v(a.type);
+            for(auto& item:a.items){
+                bool seen=false;
+                for(auto& kept:v.items) if(eq(kept,item)){seen=true;break;}
+                if(!seen) v.items.push_back(item);
+            }
+            return v;
         }
         if(name=="list.append"){
             require(args.size()==2&&isList(a.type)&&args[1].type==inner(a.type),t);
@@ -450,6 +527,35 @@ struct Engine {
             }
             return v;
         }
+        if(name=="file.isDir"){
+            require(args.size()==1&&a.type=="String",t);
+            if(checking) return Value("Bool");
+            if(a.str.find('\0')!=string::npos) return {"Bool",false};
+            error_code ec;
+            return {"Bool",std::filesystem::is_directory(std::filesystem::path(a.str),ec)&&!ec};
+        }
+        if(name=="file.size"){
+            require(args.size()==1&&a.type=="String",t);
+            Value v("Int");
+            if(!checking){
+                if(a.str.find('\0')!=string::npos){v.failed=true;return v;}
+                error_code ec;
+                auto sz=std::filesystem::file_size(std::filesystem::path(a.str),ec);
+                if(ec||sz>(uintmax_t)numeric_limits<long long>::max()){v.failed=true;return v;}
+                v.n=(Wide)sz;
+            }
+            return v;
+        }
+        if(name=="file.rename"){
+            require(args.size()==2&&a.type=="String"&&args[1].type=="String",t);
+            Value v("Bool");
+            if(!checking){
+                if(a.str.find('\0')!=string::npos||
+                   args[1].str.find('\0')!=string::npos){v.failed=true;return v;}
+                if(std::rename(a.str.c_str(),args[1].str.c_str())==0) v.n=1;else v.failed=true;
+            }
+            return v;
+        }
         require(args.size()==1,t);
         if(name=="math.abs"){
             require(a.type=="Int",t);
@@ -552,7 +658,8 @@ struct Engine {
         if(a.op!="call") return false;
         auto s=callee(a[0]);return s=="int"||s=="file.read"||s=="file.write"||s=="file.append"||
                s=="file.remove"||s=="text.split"||s=="list.slice"||s=="os.env"||s=="os.cwd"||
-               s=="hex.decode"||s=="base64.decode"||s=="url.decode";
+               s=="hex.decode"||s=="base64.decode"||s=="url.decode"||s=="file.size"||
+               s=="file.rename";
     }
     Value eval(const Node& a,Env& env,string expected="",bool allowResult=false){
         auto value=evaluate(a,env,expected,allowResult);

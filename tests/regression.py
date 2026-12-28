@@ -215,6 +215,69 @@ xs := list.concat([1, 2], [3, 4])
 out len(xs)
 out xs[3]
 out list.concat(["a"], ["b"])[1]''', '4\n4\nb\n')
+add('math-extra', '''use math
+out math.powInt(2, 10)
+out math.powInt(2, 62)
+out math.powInt(0, 0)
+out math.powInt(-3, 3)
+out math.isqrt(144)
+out math.isqrt(15)
+out math.isqrt(0)''', '1024\n4611686018427387904\n1\n-27\n12\n3\n0\n')
+add('math-pow-overflow', 'use math\nout math.powInt(2, 63)', '', 1, 'R302')
+add('math-pow-negative', 'use math\nout math.powInt(2, -1)', '', 1, 'R302')
+add('math-isqrt-negative', 'use math\nout math.isqrt(-1)', '', 1, 'R302')
+add('text-repeat', '''use text
+out text.repeat("ab", 3)
+out len(text.repeat("x", 0))
+out len(text.repeat("", 5))
+out text.repeat("世", 2)''', 'ababab\n0\n0\n世世\n')
+add('text-repeat-negative', 'use text\nout text.repeat("x", -1)', '', 1, 'R304')
+add('list-extra', '''use list
+out list.sum([1, 2, 3, 4])
+empty: [Int] := []
+out list.sum(empty)
+flat := list.flatten([[1, 2], [3], []])
+out len(flat)
+out flat[2]
+uniq := list.unique([1, 2, 2, 1, 3])
+out len(uniq)
+out uniq[2]
+out list.indexOf(["a", "b", "c"], "b")
+out list.indexOf(["a", "b", "c"], "z")
+out list.indexOf([1.5, 2.5], 2.5)
+out list.unique([1.5, 2.5, 1.5])[1]
+out list.unique(["a", "b", "a"])[1]''', '10\n0\n3\n3\n3\n3\n1\n-1\n1\n2.5\nb\n')
+add('list-sum-overflow', 'use list\nout list.sum([9223372036854775807, 1])', '', 1, 'R302')
+add('file-extra', '''use file
+out file.isDir(".")
+out file.isDir("tidak-ada-xyz")
+ok := file.write("rename-a.txt", "hello") else {
+    out "write gagal"
+    stop 1
+}
+sz := file.size("rename-a.txt") else {
+    out "size gagal"
+    stop 2
+}
+out sz
+out file.isDir("rename-a.txt")
+ok = file.rename("rename-a.txt", "rename-b.txt") else {
+    out "rename gagal"
+    stop 3
+}
+out file.exists("rename-a.txt")
+out file.exists("rename-b.txt")
+bad := file.rename("tidak-ada-xyz", "x") else {
+    out "rename missing gagal"
+    stop 0
+}
+out "unreachable"''', 'true\nfalse\n5\nfalse\nfalse\ntrue\nrename missing gagal\n')
+add('file-size-missing', '''use file
+x := file.size("tidak-ada-xyz")
+out x''', '', 1, 'R306')
+add('file-size-dir', '''use file
+x := file.size(".")
+out x''', '', 1, 'R306')
 
 if __name__ == "__main__":
     results = [test(c, m) for c in cases for m in ('check', 'run')]

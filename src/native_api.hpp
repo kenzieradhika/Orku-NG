@@ -19,7 +19,9 @@ enum Library { Length, ParseInt, ReadFile, Abs, Min, Max, ToString, FileExists,
                ListSortInt, ListSortString, ListContains, PathJoin, PathDirname,
                PathBasename, PathExt, PathIsAbs, OsEnv, OsCwd, HexEncode, HexDecode,
                FileRemove, Base64Encode, Base64Decode, UrlEncode, UrlDecode,
-               TextIndexOf, TextCount, TextChars, ListConcat };
+               TextIndexOf, TextCount, TextChars, ListConcat, ListSum, ListFlatten,
+               ListUnique, ListIndexOf, MathPowInt, MathIsqrt, TextRepeat, FileIsDir,
+               FileSize, FileRename };
 struct Args {
     int dst, a, b, mode;
     unsigned long imm;
