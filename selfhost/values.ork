@@ -1,0 +1,334 @@
+// Orku Core runtime. The RW page in the ELF holds the bump cursor,
+// slab limit, current source name and active line. Only data is writable.
+rtFail(code) -> {
+    writeText(2, code)
+    writeText(2, "  ")
+    writeText(2, load(33554448))
+    writeText(2, ":")
+    writeNumber(2, load(33554456))
+    writeText(2, ":1  Orku runtime\n")
+    exitProcess(1)
+}
+pool(n) -> {
+    n = (n + 7) / 8 * 8
+    p := load(33554432)
+    when p + n > load(33554440) {
+        size := 65536
+        when n > size { size = n }
+        p = alloc(size)
+        store(33554440, p + size)
+    }
+    store(33554432, p + n)
+    give p
+}
+box(t, x) -> {
+    p := pool(16)
+    store(p, t)
+    store(p + 8, x)
+    give p
+}
+val(x) -> {
+    give load(x + 8)
+}
+cat(a, b) -> {
+    n := length(a)
+    m := length(b)
+    dest := pool(n + m + 1)
+    moveBytes(dest, a, n)
+    moveBytes(dest + n, b, m)
+    give dest
+}
+intText(n) -> {
+    end := pool(32) + 31
+    neg := n < 0
+    when not neg { n = -n }
+    loop {
+        end = end - 1
+        poke(end, 48 - n % 10)
+        n = n / 10
+        when n == 0 { break }
+    }
+    when neg {
+        end = end - 1
+        poke(end, 45)
+    }
+    give end
+}
+render(v) -> {
+    t := load(v)
+    x := val(v)
+    when t == 3 { give x }
+    when t == 2 {
+        when x { give "true" }
+        give "false"
+    }
+    when t == 5 { give cat(intText(x), "ms") }
+    when t == 4 { give floatText(x) }
+    when t == 164 and x < 0 {
+        half := (x- -9223372036854775808)/2+4611686018427387904
+        last := half%5*2-x%2
+        give cat(intText(half/5),intText(last))
+    }
+    when t == 6 or t == 7 or t == 9 { rtFail("E200") }
+    give intText(x)
+}
+printValue(v) -> {
+    lineText(render(v))
+}
+inputValue(prompt) -> {
+    writeText(1, render(prompt))
+    start := pool(65536)
+    n := 0
+    loop {
+        k := sys(0, 0, start + n, 1, 0, 0, 0)
+        when k <= 0 {
+            when n == 0 or k < 0 { rtFail("R305") }
+            break
+        }
+        when byte(start + n) == 10 {
+            poke(start + n, 0)
+            when n > 0 and byte(start + n - 1) == 13 { poke(start + n - 1, 0) }
+            break
+        }
+        n = n + 1
+        when n >= 65535 { rtFail("R305") }
+    }
+    give box(3, start)
+}
+convert(v) -> {
+    s := val(v)
+    when load(v) != 3 { rtFail("E200") }
+    neg := byte(s) == 45
+    when neg or byte(s) == 43 { s = s + 1 }
+    when byte(s) == 0 { give 0 }
+    x := 0
+    loop {
+        when byte(s) == 0 { break }
+        digit := byte(s) - 48
+        when digit < 0 or digit > 9 or x < -922337203685477580 or (x == -922337203685477580 and digit > 7 + neg) { give 0 }
+        x = x * 10 - digit
+        s = s + 1
+    }
+    when not neg { x = -x }
+    give box(1, x)
+}
+fileValue(v) -> {
+    when load(v) != 3 { rtFail("E200") }
+    p := pool(1048576)
+    when readSource(val(v), p, 1048576) < 0 { give 0 }
+    give box(3, p)
+}
+countValue(v) -> {
+    when load(v) == 6 { give box(1, load(val(v))) }
+    when load(v) != 3 { rtFail("E200") }
+    p := val(v)
+    n := 0
+    loop {
+        ch := byte(p)
+        when ch == 0 { break }
+        when ch < 128 or ch >= 192 { n = n + 1 }
+        p = p + 1
+    }
+    give box(1, n)
+}
+truth(v) -> {
+    when load(v) != 2 { rtFail("E200") }
+    give val(v)
+}
+asBool(n) -> {
+    give box(2, n)
+}
+bounded(t, n) -> {
+    when t >= 8 and t != 9 and t != 164 {
+        bits := t
+        unsigned := bits > 100
+        when unsigned { bits = bits - 100 }
+        limit := 1
+        loop {
+            when bits <= 1 - unsigned { break }
+            limit = limit * 2
+            bits = bits - 1
+        }
+        when n >= limit or (unsigned and n < 0) or (not unsigned and n < -limit) { rtFail("R302") }
+    }
+    give box(t, n)
+}
+opValue(a, b, op) -> {
+    t := load(a)
+    x := val(a)
+    y := val(b)
+    when t == 1 { t = load(b) }
+    when t != load(b) and load(b) != 1 { rtFail("E200") }
+    when t == 3 {
+        when load(a) != 3 or load(b) != 3 { rtFail("E200") }
+        when same(op, "+") { give box(3, cat(x,y)) }
+        when same(op, "==") { give asBool(same(x,y)) }
+        when same(op, "!=") { give asBool(not same(x,y)) }
+        rtFail("E200")
+    }
+    when t == 4 {
+        when same(op, "+") { give floatBox(fop(0,x,y)) }
+        when same(op, "-") { give floatBox(fop(1,x,y)) }
+        when same(op, "*") { give floatBox(fop(2,x,y)) }
+        when same(op, "/") {
+            when y * 2 == 0 { rtFail("R301") }
+            give floatBox(fop(3,x,y))
+        }
+        when x < 0 { x = -9223372036854775808 - x }
+        when y < 0 { y = -9223372036854775808 - y }
+    }
+    when t==164 {
+        left := x+9223372036854775808
+        right := y+9223372036854775808
+        when same(op,"<") { give asBool(left<right) }
+        when same(op,">") { give asBool(left>right) }
+        when same(op,"<=") { give asBool(left<=right) }
+        when same(op,">=") { give asBool(left>=right) }
+        when same(op,"+") {
+            z := x+y
+            when z+9223372036854775808<left { rtFail("R302") }
+            give box(t,z)
+        }
+        when same(op,"-") {
+            when left<right { rtFail("R302") }
+            give box(t,x-y)
+        }
+    }
+    when same(op, "==") { give asBool(x == y) }
+    when same(op, "!=") { give asBool(x != y) }
+    when same(op, "<") { give asBool(x < y) }
+    when same(op, ">") { give asBool(x > y) }
+    when same(op, "<=") { give asBool(x <= y) }
+    when same(op, ">=") { give asBool(x >= y) }
+    when same(op, "..") {
+        pair := pool(16)
+        store(pair, x)
+        store(pair + 8, y)
+        give box(9,pair)
+    }
+    when same(op, "+") {
+        z := x + y
+        when (y > 0 and z < x) or (y < 0 and z > x) { rtFail("R302") }
+        give bounded(t,z)
+    }
+    when same(op, "-") {
+        z := x - y
+        when (y > 0 and z > x) or (y < 0 and z < x) { rtFail("R302") }
+        give bounded(t,z)
+    }
+    when same(op, "*") {
+        when t == 164 {
+            when unsignedOverflow(x,y) { rtFail("R302") }
+        } otherwise {
+            when signedOverflow(x,y) { rtFail("R302") }
+        }
+        give bounded(t,x*y)
+    }
+    when y == 0 { rtFail("R301") }
+    when x == -9223372036854775808 and y == -1 {
+        when same(op, "%") { give box(t,0) }
+        rtFail("R302")
+    }
+    when same(op, "/") { give bounded(t,x/y) }
+    give bounded(t,x%y)
+}
+absolute(a) -> {
+    when val(a) < 0 { give opValue(box(1,0),a,"-") }
+    give a
+}
+minimum(a,b) -> {
+    when val(a) < val(b) { give a }
+    give b
+}
+maximum(a,b) -> {
+    when val(a) > val(b) { give a }
+    give b
+}
+negate(a) -> {
+    when load(a) == 4 { give box(4, val(a) + 9223372036854775808) }
+    give opValue(box(1,0),a,"-")
+}
+asText(a) -> {
+    give box(3,render(a))
+}
+// Lists and records are vectors of key/value pairs. A binding owns a
+// private tree of mutable slots. Scalar payloads and strings are immutable.
+vectorValue(tag, n) -> {
+    give box(tag, pool(8 + 16*n))
+}
+appendValue(v, key, x) -> {
+    p := val(v)
+    n := load(p)
+    store(p + 8 + 16*n, key)
+    store(p + 16 + 16*n, x)
+    store(p,n+1)
+    give v
+}
+duplicate(v) -> {
+    when load(v) != 6 and load(v) != 7 { give v }
+    p := val(v)
+    n := load(p)
+    dest := vectorValue(load(v), n)
+    i := 0
+    loop {
+        when i >= n { break }
+        appendValue(dest, load(p + 8 + 16*i), duplicate(load(p + 16 + 16*i)))
+        i = i + 1
+    }
+    give dest
+}
+element(v, key) -> {
+    when load(v) != 6 { rtFail("E200") }
+    i := val(key)
+    p := val(v)
+    when i < 0 or i >= load(p) { rtFail("R303") }
+    give p + 16 + 16*i
+}
+member(v, key) -> {
+    when load(v) != 7 { rtFail("E200") }
+    p := val(v)
+    i := 0
+    loop {
+        when i == load(p) { rtFail("E200") }
+        when same(load(p + 8 + i*16),key) { give p + 16 + i*16 }
+        i = i + 1
+    }
+}
+newIter(v, timesMode) -> {
+    p := pool(32)
+    when timesMode {
+        when val(v) < 0 { rtFail("R304") }
+        store(p+8,val(v)-1)
+    } otherwise {
+        when load(v) == 9 {
+            store(p,load(val(v)))
+            store(p+8,load(val(v)+8))
+        } otherwise {
+            when load(v) != 6 { rtFail("E200") }
+            store(p+8,load(val(v))-1)
+            store(p+16,duplicate(v))
+        }
+    }
+    give p
+}
+advanceIter(p) -> {
+    i := load(p)
+    when i > load(p+8) or load(p+24) { give 0 }
+    when i == load(p+8) { store(p+24,1) }
+    store(p,i+1)
+    when load(p+16) { give load(element(load(p+16),box(1,i))) }
+    give box(1,i)
+}
+stopValue(x) -> {
+    when val(x) < 0 or val(x) > 125 { rtFail("R307") }
+    exitProcess(val(x))
+}
+waitValue(v) -> {
+    p := pool(16)
+    store(p, val(v)/1000)
+    store(p+8,val(v)%1000*1000000)
+    sys(35,p,0,0,0,0,0)
+}
+storeValue(x,p) -> { store(p,x) }
+loadWord(p) -> { give load(p) }
+negBool(x) -> { give asBool(not truth(x)) }
