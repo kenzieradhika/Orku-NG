@@ -13,6 +13,7 @@ build/resources.o: build/runtime.bin
 	ld -r -b binary $< -o $@
 	objcopy --rename-section .data=.rodata,alloc,load,readonly,data,contents $@
 test: orku
+	python3 tests/diagnostics.py
 	python3 tests/run.py
 	python3 tests/regression.py
 	python3 tests/native.py
