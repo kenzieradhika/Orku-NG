@@ -77,6 +77,7 @@ err(c, code) -> {
     writeText(2,":")
     tok := load(c)
     when same(code,"E101") and load(c+320) { tok = load(c+320) }
+    when same(code,"E200") and load(c+384) { tok = load(c+384) }
     writeNumber(2,load(tok+8))
     writeText(2,":")
     col := 1
@@ -87,7 +88,16 @@ err(c, code) -> {
         col = col+1
     }
     writeNumber(2,col)
-    writeText(2,"  Orku Core\n")
+    writeText(2,"  ")
+    when same(code,"E001") and load(c+392) { writeText(2,load(c+392)) }
+    when same(code,"E101") {
+        writeText(2,"Nama tidak dikenal ")
+        writeText(2,load(tok))
+    }
+    when same(code,"E200") { writeText(2,"Tipe tidak cocok") }
+    when same(code,"E001") and not load(c+392) { writeText(2,"Sintaks tidak sah") }
+    when not same(code,"E001") and not same(code,"E101") and not same(code,"E200") { writeText(2,"Kesalahan compiler") }
+    writeText(2,"\n")
     when not load(c+288) {
         start := load(tok+32)
         end := start
@@ -469,6 +479,7 @@ coreExpr(c,minRank,hint) -> {
         when same(op,"..") { rank = 5 }
         when same(op,"|>") { rank = 1 }
         when rank<minRank { break }
+        opToken := load(c)
         take(c)
         when rank==1 {
             when eat(c,"out") {
@@ -496,9 +507,14 @@ coreExpr(c,minRank,hint) -> {
         }
         push(c)
         when load(c+152) and same(op,"/") and same(peek(c),"0") { err(c,"E204") }
-        when t>=200 and not same(op,"==") and not same(op,"!=") { err(c,"E200") }
+        when t>=200 and not same(op,"==") and not same(op,"!=") {
+            store(c+384,opToken)
+            err(c,"E200")
+        }
         right := coreExpr(c,rank+1,t)
+        store(c+384,opToken)
         requireType(c,t,right)
+        store(c+384,0)
         combine(c,op)
         when rank<=5 { t = 2 }
         when same(op,"..") { t = 9 }

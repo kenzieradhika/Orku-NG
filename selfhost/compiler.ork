@@ -108,7 +108,10 @@ lexSource(c, src) -> {
                     kind = 3
                     loop {
                         when byte(src) == 0 or byte(src) == 10 {
-                            abortBuild(c, "unterminated string")
+                            store(token+8,row)
+                            store(c,token)
+                            store(c+392,"Teks string belum ditutup")
+                            err(c,"E001")
                         }
                         when byte(src) == 34 {
                             src = src + 1
