@@ -1,0 +1,125 @@
+sessionBegin(c) -> {
+    arg(c,load(c+288))
+    callUser(c,"sessionMap",1)
+    e := load(load(c+296)+8)
+    loop {
+        when not e { break }
+        immediate(c,load(e+16))
+        one(c,"duplicate")
+        symbol(c,c+24,load(e),local(c),load(e+24))
+        e = load(e+8)
+    }
+}
+sessionEnd(c) -> {
+    base := load(c+304)
+    e := load(c+24)
+    loop {
+        when not e { break }
+        arg(c,base)
+        raw(c,load(e))
+        push(c)
+        arg(c,load(e+24))
+        reload(c,load(e+16))
+        push(c)
+        callUser(c,"sessionSave",4)
+        e = load(e+8)
+    }
+    arg(c,1)
+    arg(c,base+16)
+    callUser(c,"storeValue",2)
+}
+childStatus(pid,usage) -> {
+    st := pool(8)
+    when pid<=0 { give 126 }
+    loop {
+        r := sys(61,pid,st,0,usage,0,0)
+        when r!= -4 {
+            when r!=pid or byte(st) { give 126 }
+            give byte(st+1)
+        }
+    }
+}
+incomplete(s) -> {
+    depth := 0
+    quote := 0
+    last := 0
+    loop {
+        ch := byte(s)
+        when not ch { break }
+        s = s+1
+        when quote {
+            when ch==92 and byte(s) { s = s+1 next }
+            when ch==34 { quote = 0 }
+            next
+        }
+        when ch==47 and byte(s)==47 {
+            loop { when not byte(s) or byte(s)==10 { break } s = s+1 }
+            next
+        }
+        when ch==34 { quote = 1 }
+        when ch==40 or ch==91 or ch==123 { depth = depth+1 }
+        when ch==41 or ch==93 or ch==125 { depth = depth-1 }
+        when not white(ch) { last = ch }
+    }
+    give depth>0 or last==43 or last==45 or last==42 or last==47 or last==61 or last==44
+}
+repl() -> {
+    fd := sys(319,"orku-repl",0,0,0,0,0)
+    when fd<0 or sys(77,fd,16777216,0,0,0,0)!=0 { give 2 }
+    sessionMap(fd)
+    current := 1073741824
+    spare := current+8388608
+    defs := ""
+    pending := ""
+    loop {
+        line := readLineFD(0)
+        when not line {
+            when byte(pending) { writeText(2,"E010  input belum lengkap\n") give 2 }
+            give 0
+        }
+        when same(line,":quit") { give 0 }
+        when same(line,":cancel") { pending = "" next }
+        when same(line,":reset") { store(current+8,0) pending = "" defs = "" next }
+        when same(line,":vars") {
+            e := load(current+8)
+            loop {
+                when not e { break }
+                writeText(1,load(e))
+                writeText(1," : ")
+                writeText(1,valueName(load(e+24)%1000))
+                writeText(1," = ")
+                lineText(displayValue(load(e+16),0))
+                e = load(e+8)
+            }
+            next
+        }
+        pending = cat(pending,cat(line,"\n"))
+        when incomplete(pending) { next }
+        store(spare,32)
+        store(spare+8,0)
+        store(spare+16,0)
+        store(spare+24,0)
+        pid := sys(57,0,0,0,0,0,0)
+        when pid==0 {
+            c := alloc(67108864)
+            store(c+64,c+512)
+            store(c+56,"<repl>")
+            store(c+88,runtimeSource())
+            store(c+288,fd)
+            store(c+296,current)
+            store(c+304,spare)
+            compile(c,cat(defs,pending))
+            execute(c)
+        }
+        status := childStatus(pid,0)
+        when status>=128 { give status-128 }
+        when status==126 { give 2 }
+        when not status and load(spare+16) {
+            when load(spare+24) { defs = cat(defs,pending) }
+            tmp := current
+            current = spare
+            spare = tmp
+        }
+        pending = ""
+    }
+}

@@ -45,6 +45,8 @@ trace(c,name,n) -> {
     }
 }
 showIR(c) -> {
+    writeText(1,"main slots=")
+    lineNumber(1+load(c+48)/8)
     a := load(c+224)
     b := 0
     loop {
@@ -135,6 +137,17 @@ typeRef(c) -> {
         give 6
     }
     s := identifier(c)
+    when same(s,"Unit") { give 0 }
+    when load(c+264) and same(s,load(c+264)) { store(c+272,1) give 199 }
+    when same(s,"Option") {
+        need(c,"[")
+        inner := typeRef(c)
+        when inner>=400 { err(c,"E202") }
+        need(c,"]")
+        give 400+inner
+    }
+    e := findSymbol(load(c+248),s)
+    when e { give load(e+24) }
     when same(s,"Int") or same(s,"i64") { give 1 }
     when same(s,"Bool") { give 2 }
     when same(s,"String") { give 3 }
@@ -151,7 +164,7 @@ typeRef(c) -> {
     err(c,"E200")
 }
 requireType(c,t,u) -> {
-    when t and u and t!=u and not (t>=8 and t!=9 and u==1) and not (u>=8 and u!=9 and t==1) { err(c,"E200") }
+    when t and u and t!=u and not (t>=8 and t<=164 and t!=9 and u==1) and not (u>=8 and u<=164 and u!=9 and t==1) { err(c,"E200") }
 }
 memberCode(c,s) -> {
     push(c)
@@ -222,8 +235,7 @@ callCore(c,name,n) -> {
         when same(name,"len") { target = "countValue" t = 1 }
         e := findSymbol(load(c+120),name)
         when e {
-            target = load(e+16)
-            t = load(e+24)
+            give typedCall(c,e,n,0)
         }
     }
     when target==0 { err(c,"E101") }
@@ -275,6 +287,7 @@ collection(c,tag) -> {
 coreAtom(c,hint) -> {
     kind := kindAt(c)
     s := take(c)
+    when hint>=199 and (kind==2 or kind==5) { hint = 0 }
     when kind==2 or kind==5 {
         n := 0
         loop {
@@ -314,6 +327,11 @@ coreAtom(c,hint) -> {
         give 4
     }
     when kind==3 { give interpolate(c,s) }
+    when same(s,"none") or same(s,"some") or same(s,"present") or same(s,"valueOr") {
+        give optionCall(c,s,hint)
+    }
+    en := findSymbol(load(c+248),s)
+    when en { give enumValue(c,en) }
     when same(s,"ask") {
         interpolate(c,take(c))
         one(c,"inputValue")
@@ -345,9 +363,15 @@ coreAtom(c,hint) -> {
     when same(s,"true") or same(s,"false") { give emitBox(c,2,same(s,"true")) }
     when findSymbol(load(c+112),s) {
         need(c,"{")
-        give collection(c,7)
+        collection(c,7)
+        push(c)
+        raw(c,s)
+        push(c)
+        callUser(c,"recordName",2)
+        give 7
     }
     when same(peek(c),"(") or findSymbol(load(c+232),s) { give callCore(c,s,0) }
+    when kind!=1 { err(c,"E010") }
     entry := lookupCore(c,s)
     reload(c,load(entry+16))
     give load(entry+24)%1000
@@ -380,6 +404,18 @@ coreExpr(c,minRank,hint) -> {
     when not load(c+216) { t = coreAtom(c,hint) }
     loop {
         when same(peek(c),"[") or same(peek(c),".") {
+            when same(peek(c),".") {
+                fnToken := load(load(c)+16)
+                when load(fnToken+16) and same(load(load(fnToken+16)),"(") {
+                    take(c)
+                    fn := findSymbol(load(c+120),identifier(c))
+                    when not fn { err(c,"E101") }
+                    push(c)
+                    t = typedCall(c,fn,1,t)
+                    next
+                }
+                when t>=200 { err(c,"E200") }
+            }
             subscript(c)
             one(c,"loadWord")
             t = 0
@@ -419,6 +455,7 @@ coreExpr(c,minRank,hint) -> {
         }
         push(c)
         when load(c+152) and same(op,"/") and same(peek(c),"0") { err(c,"E204") }
+        when t>=200 and not same(op,"==") and not same(op,"!=") { err(c,"E200") }
         right := coreExpr(c,rank+1,t)
         requireType(c,t,right)
         combine(c,op)
@@ -446,14 +483,17 @@ action(c) -> {
     give coreStmt(c)
 }
 selectValue(c) -> {
-    coreExpr(c,1,0)
+    tag := coreExpr(c,1,0)
+    seen := reserve(c,8)
+    wildcard := 0
     subject := local(c)
     need(c,"{")
     links := 0
     closed := 1
     loop {
-        when eat(c,"_") { break }
-        when same(peek(c),"}") { err(c,"E010") }
+        when eat(c,"_") { wildcard = 1 break }
+        when same(peek(c),"}") { requireExhaustive(c,tag,load(seen)) break }
+        checkVariant(c,tag,seen)
         op := "=="
         when precedence(peek(c))>=3 and precedence(peek(c))<=4 { op = take(c) }
         reload(c,subject)
@@ -470,8 +510,10 @@ selectValue(c) -> {
         links = link
         resolve(c,skip,here(c))
     }
-    need(c,"=>")
-    when not action(c) { closed = 0 }
+    when wildcard {
+        need(c,"=>")
+        when not action(c) { closed = 0 }
+    }
     need(c,"}")
     loop {
         when links==0 { break }
@@ -662,19 +704,27 @@ lowerStmt(c,statementRow) -> {
     }
     when kindAt(c)==1 {
         after := load(load(load(c)+16))
-        when not findSymbol(load(c+232),peek(c)) and (compound(after) or same(after,":=") or same(after,"::") or same(after,":") or same(after,"=") or same(after,"[") or same(after,".")) {
+        when not findSymbol(load(c+248),peek(c)) and not findSymbol(load(c+232),peek(c)) and (compound(after) or same(after,":=") or same(after,"::") or same(after,":") or same(after,"=") or same(after,"[") or same(after,".")) {
             setCore(c)
             give 0
         }
     }
     coreExpr(c,1,0)
     when eat(c,"times") { iterate(c,1) } otherwise {
-        when eat(c,"each") { iterate(c,2) }
+        when eat(c,"each") { iterate(c,2) } otherwise {
+            when load(c+288) and not load(c+136) and not load(c+80) { one(c,"displayResult") }
+        }
     }
     give 0
 }
 coreFunction(c) -> {
     name := identifier(c)
+    when eat(c,"[") {
+        store(c+264,identifier(c))
+        store(c+272,0)
+        need(c,"]")
+    }
+    params := reserve(c,2048)
     fnName := reserve(c,length(name)+3)
     poke(fnName,95)
     poke(fnName+1,95)
@@ -688,6 +738,8 @@ coreFunction(c) -> {
             key := identifier(c)
             t := 0
             when eat(c,":") { t = typeRef(c) }
+            when count>=256 { err(c,"E202") }
+            store(params+count*8,t)
             symbol(c,c+24,key,0,t+1000)
             count = count+1
             when eat(c,")") { break }
@@ -704,6 +756,8 @@ coreFunction(c) -> {
     }
     result := 0
     when eat(c,":") { result = typeRef(c) }
+    when load(c+264) and not load(c+272) { err(c,"E202") }
+    symbol(c,c+280,name,params,count)
     store(c+128,result)
     store(c+136,1)
     symbol(c,c+32,fnName,start,count)
@@ -720,6 +774,7 @@ coreFunction(c) -> {
     }
     functionEnd(c,fix)
     store(c+136,0)
+    store(c+264,0)
 }
 coreDefs(c) -> {
     loop {
@@ -727,7 +782,8 @@ coreDefs(c) -> {
             registerLibrary(c,identifier(c))
             next
         }
-        when eat(c,"type") {
+        when eat(c,"enum") { enumDef(c) next }
+        when eat(c,"type") or eat(c,"struct") {
             name := identifier(c)
             need(c,"{")
             loop {
@@ -739,11 +795,22 @@ coreDefs(c) -> {
             symbol(c,c+112,name,0,0)
             next
         }
-        when not isFunction(c) { break }
+        when not isFunction(c) {
+            p := load(load(c)+16)
+            when not p or not same(load(p),"[") { break }
+            p = load(p+16)
+            when not p or not load(p+16) or not same(load(load(p+16)),"]") { break }
+            p = load(load(p+16)+16)
+            when not p or not same(load(p),"(") { break }
+        }
         coreFunction(c)
     }
 }
 coreRoot(c) -> {
+    when load(c+288) {
+        when not byte(peek(c)) { store(load(c+304)+24,1) }
+        sessionBegin(c)
+    }
     raw(c,load(c+56))
     push(c)
     arg(c,33554448)
@@ -752,5 +819,6 @@ coreRoot(c) -> {
         when not byte(peek(c)) { break }
         coreStmt(c)
     }
+    when load(c+288) { sessionEnd(c) }
 }
 exitProcess(main(stack()))

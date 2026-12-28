@@ -1,0 +1,104 @@
+// A REPL command receives a private copy of the previous values. Publish
+// only complete snapshots, in alternating halves of a shared memory file.
+sessionMap(fd) -> {
+    when sys(9,1073741824,16777216,3,1048577,fd,0)!=1073741824 { exitProcess(126) }
+    store(33554504,1)
+}
+sessionAlloc(base,n) -> {
+    pos := load(base)
+    n = (n+7)/8*8
+    when pos+n>8388608 { rtFail("R304") }
+    store(base,pos+n)
+    give base+pos
+}
+sessionString(base,s) -> {
+    when not s { give 0 }
+    p := sessionAlloc(base,length(s)+1)
+    moveBytes(p,s,length(s)+1)
+    give p
+}
+sessionCopy(base,x) -> {
+    when not x { give 0 }
+    t := load(x)
+    v := val(x)
+    dest := sessionAlloc(base,24)
+    store(dest,t)
+    store(dest+8,v)
+    when t==3 or t==13 or t==15 { store(dest+8,sessionString(base,v)) }
+    when t==14 { store(dest+8,sessionCopy(base,v)) }
+    when t==9 {
+        p := sessionAlloc(base,16)
+        moveBytes(p,v,16)
+        store(dest+8,p)
+    }
+    when t==6 or t==7 or t==11 or t==12 {
+        n := load(v)
+        p := sessionAlloc(base,8+16*n)
+        store(dest+8,p)
+        store(p,0)
+        when t==7 { store(dest+16,sessionString(base,load(x+16))) }
+        i := 0
+        loop {
+            when i>=n { break }
+            appendValue(dest,sessionString(base,load(v+8+16*i)),sessionCopy(base,listAt(x,i)))
+            i = i+1
+        }
+    }
+    give dest
+}
+sessionSave(base,key,t,x) -> {
+    entry := sessionAlloc(base,32)
+    store(entry,sessionString(base,key))
+    store(entry+8,load(base+8))
+    store(entry+16,sessionCopy(base,x))
+    store(entry+24,t)
+    store(base+8,entry)
+}
+valueName(t) -> {
+    when t==1 { give "Int" }
+    when t==2 { give "Bool" }
+    when t==3 { give "String" }
+    when t==4 { give "Float" }
+    when t==5 { give "Duration" }
+    when t==6 { give "List" }
+    when t==7 { give "Record" }
+    when t==9 { give "Range" }
+    when t>=400 { give "Option" }
+    give "Value"
+}
+displayValue(v,nested) -> {
+    t := load(v)
+    x := val(v)
+    when nested and t==3 { give jsonQuote(x,1) }
+    when t==9 { give cat(intText(load(x)),cat("..",intText(load(x+8)))) }
+    when t==14 and x { give cat("some(",cat(displayValue(x,1),")")) }
+    when t!=6 and t!=7 { give render(v) }
+    items := vectorValue(6,load(x))
+    i := 0
+    loop {
+        when i>=load(x) { break }
+        s := displayValue(listAt(v,i),1)
+        when t==7 { s = cat(load(x+8+16*i),cat(": ",s)) }
+        addItem(items,box(3,s))
+        i = i+1
+    }
+    body := val(joinText(items,", "))
+    when t==7 { give cat(load(v+16),cat(" {",cat(body,"}"))) }
+    give cat("[",cat(body,"]"))
+}
+displayResult(v) -> { when v { lineText(displayValue(v,0)) } }
+recordName(v,name) -> { store(v+16,name) give v }
+readLineFD(fd) -> {
+    buf := pool(65536)
+    i := 0
+    loop {
+        n := sys(0,fd,buf+i,1,0,0,0)
+        when n<=0 {
+            when not i { give 0 }
+            give buf
+        }
+        when byte(buf+i)==10 { poke(buf+i,0) give buf }
+        i = i+1
+        when i==65535 { exitProcess(2) }
+    }
+}

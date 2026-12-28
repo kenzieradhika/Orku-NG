@@ -1,0 +1,15 @@
+{
+  "name": "orku-ng",
+  "displayName": "Orku NG",
+  "publisher": "orku-local",
+  "description": "Highlighting, pelengkapan kode, diagnostik dan format untuk berkas Orku.",
+  "version": "0.1.1",
+  "engines": {"vscode": "^1.80.0"},
+  "categories": ["Programming Languages"],
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:orku"],
+  "contributes": {
+    "languages": [{"id": "orku", "aliases": ["Orku"], "extensions": [".ork"], "configuration": "./language.json"}],
+    "grammars": [{"language": "orku", "scopeName": "source.orku", "path": "./orku.tmLanguage.json"}]
+  }
+}

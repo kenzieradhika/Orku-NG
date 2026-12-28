@@ -1,0 +1,127 @@
+// Core type codes 200..399 identify distinct enums. 400+T is Option[T].
+// T=199 is a function-local generic parameter. Tags above 999 are const.
+enumDef(c) -> {
+    name := identifier(c)
+    when findSymbol(load(c+248),name) or findSymbol(load(c+112),name) { err(c,"E102") }
+    tag := 200+load(c+256)
+    when tag>=400 { err(c,"E202") }
+    store(c+256,tag-199)
+    e := symbol(c,c+248,name,0,tag)
+    need(c,"{")
+    loop {
+        key := identifier(c)
+        when findSymbol(load(e+16),key) { err(c,"E102") }
+        symbol(c,e+16,key,cat(cat(name,"."),key),tag)
+        when eat(c,"}") { break }
+        need(c,",")
+        when eat(c,"}") { break }
+    }
+}
+enumValue(c,e) -> {
+    need(c,".")
+    key := identifier(c)
+    entry := findSymbol(load(e+16),key)
+    when not entry { err(c,"E101") }
+    arg(c,15)
+    raw(c,load(entry+16))
+    push(c)
+    callUser(c,"box",2)
+    give load(e+24)
+}
+optionCall(c,name,hint) -> {
+    need(c,"(")
+    when same(name,"none") {
+        when hint<400 { err(c,"E200") }
+        need(c,")")
+        give emitBox(c,14,0)+hint-14
+    }
+    when same(name,"some") {
+        inner := 0
+        when hint>=400 { inner = hint-400 }
+        arg(c,14)
+        t := coreExpr(c,1,inner)
+        requireType(c,inner,t)
+        need(c,")")
+        one(c,"duplicate")
+        push(c)
+        callUser(c,"box",2)
+        when t>=400 { err(c,"E202") }
+        give 400+t
+    }
+    t := coreExpr(c,1,0)
+    when t<400 { err(c,"E200") }
+    when same(name,"present") {
+        need(c,")")
+        one(c,"optionPresent")
+        give 2
+    }
+    push(c)
+    need(c,",")
+    requireType(c,t-400,coreExpr(c,1,t-400))
+    push(c)
+    need(c,")")
+    callUser(c,"optionDefault",2)
+    give t-400
+}
+typedCall(c,fn,n,receiver) -> {
+    info := findSymbol(load(c+280),load(fn))
+    params := load(info+16)
+    count := load(info+24)
+    bound := 0
+    args := eat(c,"(")
+    more := args and not eat(c,")")
+    i := 0
+    loop {
+        when i>=n and not more { break }
+        when i>=count { err(c,"E200") }
+        expected := load(params+i*8)
+        actual := receiver
+        when i>=n {
+            hint := expected
+            when hint==199 { hint = bound }
+            actual = coreExpr(c,1,hint)
+            push(c)
+            more = not eat(c,")")
+            when more { need(c,",") }
+        }
+        when expected==199 or expected==599 {
+            when expected==599 {
+                when actual<400 { err(c,"E200") }
+                actual = actual-400
+            }
+            requireType(c,bound,actual)
+            when actual { bound = actual }
+        } otherwise { requireType(c,expected,actual) }
+        i = i+1
+    }
+    when i!=count { err(c,"E200") }
+    callUser(c,load(fn+16),count)
+    result := load(fn+24)
+    when result==199 { give bound }
+    when result==599 { give 400+bound }
+    give result
+}
+checkVariant(c,tag,seen) -> {
+    when tag<200 or tag>=400 { give 0 }
+    e := findSymbol(load(c+248),peek(c))
+    when not e or load(e+24)!=tag { err(c,"E200") }
+    sep := load(load(c)+16)
+    when not sep or not same(load(sep),".") { err(c,"E010") }
+    key := load(load(sep+16))
+    when findSymbol(load(seen),key) { err(c,"E102") }
+    symbol(c,seen,key,0,0)
+}
+requireExhaustive(c,tag,seen) -> {
+    e := load(c+248)
+    loop {
+        when not e { err(c,"E010") }
+        when load(e+24)==tag { break }
+        e = load(e+8)
+    }
+    v := load(e+16)
+    loop {
+        when not v { give 0 }
+        when not findSymbol(seen,load(v)) { err(c,"E203") }
+        v = load(v+8)
+    }
+}

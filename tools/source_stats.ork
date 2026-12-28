@@ -1,0 +1,54 @@
+// SPDX-FileCopyrightText: 2026 Orku NG contributors
+// SPDX-License-Identifier: MIT
+// Count lines in a UTF-8 Orku source file. Inline comments count as code.
+use file
+use string
+
+type Stats {
+    code Int
+    comments Int
+    blank Int
+}
+
+summarize(source: String): Stats -> {
+    totals := Stats {
+        code: 0
+        comments: 0
+        blank: 0
+    }
+    size := string.byteLen(source)
+    i := 0
+    loop {
+        when i >= size { break }
+        loop {
+            c := string.byteAt(source, i)
+            when c != 32 and c != 9 and c != 13 { break }
+            i = i + 1
+        }
+        first := string.byteAt(source, i)
+        when first == 10 or first == -1 {
+            totals.blank = totals.blank + 1
+        } otherwise {
+            when first == 47 and string.byteAt(source, i + 1) == 47 {
+                totals.comments = totals.comments + 1
+            } otherwise {
+                totals.code = totals.code + 1
+            }
+        }
+        loop {
+            when i >= size { break }
+            byte := string.byteAt(source, i)
+            i = i + 1
+            when byte == 10 { break }
+        }
+    }
+    give totals
+}
+
+path := ask "File .ork? "
+data := file.read(path) else {
+    out "Gagal membaca {path}"
+    stop 1
+}
+stats := summarize(data)
+out "Kode {stats.code}, komentar {stats.comments}, kosong {stats.blank}"

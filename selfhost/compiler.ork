@@ -832,6 +832,7 @@ execute(c) -> {
     fd := sys(319,"orku",1,0,0,0,0)
     when fd<0 or not writeBytes(fd,load(c+8),here(c)) { abortBuild(c,"memfd failed") }
     argv := stack()+24
+    when load(c+288) { argv = stack()+16 }
     sys(322,fd,"",argv,stack()+16+8*load(stack()),4096,0)
     abortBuild(c,"execveat failed")
 }
@@ -867,6 +868,7 @@ writeProgram(c,dest) -> {
 
 main(args) -> {
     count := load(args)
+    when count==2 and same(load(args+16),"repl") { give repl() }
     when count == 2 and same(load(args + 16), "--version") {
         lineText("orku 0.1.0-alpha.4-selfhost")
         give 0

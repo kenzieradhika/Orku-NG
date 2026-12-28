@@ -23,7 +23,7 @@ pool(n) -> {
     give p
 }
 box(t, x) -> {
-    p := pool(16)
+    p := pool(24)
     store(p, t)
     store(p + 8, x)
     give p
@@ -60,7 +60,11 @@ render(v) -> {
     when load(v)>=10 and load(v)<=13 { give jsonRender(v) }
     t := load(v)
     x := val(v)
-    when t == 3 { give x }
+    when t==14 {
+        when not x { give "none()" }
+        give cat("some(",cat(render(x),")"))
+    }
+    when t == 3 or t==15 { give x }
     when t == 2 {
         when x { give "true" }
         give "false"
@@ -163,6 +167,11 @@ opValue(a, b, op) -> {
     y := val(b)
     when t == 1 { t = load(b) }
     when t != load(b) and load(b) != 1 { rtFail("E200") }
+    when t==15 and load(a)==15 and load(b)==15 {
+        when same(op,"==") { give asBool(same(x,y)) }
+        when same(op,"!=") { give asBool(not same(x,y)) }
+        rtFail("E200")
+    }
     when t == 3 {
         when load(a) != 3 or load(b) != 3 { rtFail("E200") }
         when same(op, "+") { give box(3, cat(x,y)) }
@@ -273,6 +282,7 @@ duplicate(v) -> {
     p := val(v)
     n := load(p)
     dest := vectorValue(load(v), n)
+    when load(v)==7 { store(dest+16,load(v+16)) }
     i := 0
     loop {
         when i >= n { break }
@@ -325,6 +335,7 @@ advanceIter(p) -> {
 }
 stopValue(x) -> {
     when val(x) < 0 or val(x) > 125 { rtFail("R307") }
+    when load(33554504) { exitProcess(128+val(x)) }
     exitProcess(val(x))
 }
 waitValue(v) -> {
@@ -336,3 +347,12 @@ waitValue(v) -> {
 storeValue(x,p) -> { store(p,x) }
 loadWord(p) -> { give load(p) }
 negBool(x) -> { give asBool(not truth(x)) }
+optionPresent(v) -> {
+    checkArg(v,14)
+    give asBool(val(v)!=0)
+}
+optionDefault(v,fallback) -> {
+    checkArg(v,14)
+    when val(v) { give duplicate(val(v)) }
+    give fallback
+}
