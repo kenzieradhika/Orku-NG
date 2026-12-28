@@ -1,0 +1,234 @@
+// SQLite connection scoped to one API operation. Values are bound to a
+// single prepared statement. Identifiers never come from unvalidated SQL.
+sq(name,a,b,d) -> { give foreign(sqliteLibrary(),name,a,b,d,0,0,0) }
+sqlClose() -> {
+    when load(33554536) {
+        sq("sqlite3_finalize",load(33554536),0,0)
+        store(33554536,0)
+    }
+    when load(33554528) {
+        sq("sqlite3_close_v2",load(33554528),0,0)
+        store(33554528,0)
+    }
+}
+sqlError() -> { sqlClose() rtFail("R311") }
+sqlIdent(s) -> {
+    p := s
+    loop {
+        x := byte(p)
+        when not x { break }
+        when not ((x>=65 and x<=90) or (x>=97 and x<=122) or x==95 or (p>s and x>=48 and x<=57)) { sqlError() }
+        p = p+1
+    }
+    when p==s { sqlError() }
+    give cat("\"",cat(s,"\""))
+}
+sqlBind(stmt,i,x) -> {
+    when not x or load(x)==10 { give sq("sqlite3_bind_null",stmt,i,0) }
+    when load(x)==14 { give sqlBind(stmt,i,val(x)) }
+    when load(x)==1 or load(x)==2 or load(x)>=108 { give sq("sqlite3_bind_int64",stmt,i,val(x)) }
+    when load(x)!=3 and load(x)!=4 and load(x)!=15 { sqlError() }
+    s := render(x)
+    give foreign(sqliteLibrary(),"sqlite3_bind_text",stmt,i,s,length(s),-1,0)
+}
+sqlValue(stmt,i) -> {
+    t := sq("sqlite3_column_type",stmt,i,0)
+    when t==5 { give box(10,0) }
+    when t==1 { give box(1,sq("sqlite3_column_int64",stmt,i,0)) }
+    when t!=2 and t!=3 { sqlError() }
+    s := sq("sqlite3_column_text",stmt,i,0)
+    n := sq("sqlite3_column_bytes",stmt,i,0)
+    when not s or n>4194304 or length(s)!=n { sqlError() }
+    when t==2 { give box(13,span(s,s+n)) }
+    give box(3,span(s,s+n))
+}
+sqlRun(sql,params,query) -> {
+    db := load(33554528)
+    tail := pool(8)
+    rc := foreign(sqliteLibrary(),"sqlite3_prepare_v2",db,sql,-1,33554536,tail,0)
+    stmt := load(33554536)
+    when rc or not stmt or byte(jsonSpace(load(tail))) { sqlError() }
+    n := 0
+    when params {
+        when load(params)!=6 { sqlError() }
+        n = load(val(params))
+    }
+    when sq("sqlite3_bind_parameter_count",stmt,0,0)!=n { sqlError() }
+    i := 0
+    loop {
+        when i>=n { break }
+        when sqlBind(stmt,i+1,listAt(params,i)) { sqlError() }
+        i = i+1
+    }
+    cols := sq("sqlite3_column_count",stmt,0,0)
+    when query and (not cols or not sq("sqlite3_stmt_readonly",stmt,0,0)) { sqlError() }
+    when not query and cols { sqlError() }
+    rows := vectorValue(12,8)
+    cap := 8
+    bytes := 0
+    loop {
+        status := sq("sqlite3_step",stmt,0,0)
+        when status==101 { break }
+        when status!=100 or not query or load(val(rows))>=10000 { sqlError() }
+        row := vectorValue(11,cols)
+        i = 0
+        loop {
+            when i>=cols { break }
+            key := sq("sqlite3_column_name",stmt,i,0)
+            when not key or jsonLookup(row,key) { sqlError() }
+            appendValue(row,span(key,key+length(key)),sqlValue(stmt,i))
+            i = i+1
+        }
+        bytes = bytes+length(jsonRender(row))
+        when bytes>4194304 { sqlError() }
+        when load(val(rows))==cap {
+            larger := pool(8+32*cap)
+            moveBytes(larger,val(rows),8+16*cap)
+            store(rows+8,larger)
+            cap = cap*2
+        }
+        addItem(rows,row)
+    }
+    store(33554536,0)
+    when sq("sqlite3_finalize",stmt,0,0) { sqlError() }
+    when query { give rows }
+    give box(1,sq("sqlite3_changes",db,0,0))
+}
+oneParam(v) -> { give addItem(vectorValue(6,1),v) }
+sqlMigrate(key,statements) -> {
+    n := load(val(statements))
+    when not n or not byte(val(key)) { sqlError() }
+    source := ""
+    i := 0
+    loop {
+        when i>=n { break }
+        v := listAt(statements,i)
+        when load(v)!=3 { sqlError() }
+        s := val(v)
+        source = cat(source,cat(intText(length(s)),cat(":",s)))
+        i = i+1
+    }
+    sqlRun("BEGIN IMMEDIATE",0,0)
+    sqlRun("CREATE TABLE IF NOT EXISTS _orku_migrations(name TEXT PRIMARY KEY, source TEXT NOT NULL)",0,0)
+    prior := sqlRun("SELECT source FROM _orku_migrations WHERE name=?",oneParam(key),1)
+    when load(val(prior)) {
+        old := listAt(listAt(prior,0),0)
+        when load(old)!=3 or not same(val(old),source) { sqlError() }
+        sqlRun("COMMIT",0,0)
+        give asBool(0)
+    }
+    i = 0
+    loop {
+        when i>=n { break }
+        sql := val(listAt(statements,i))
+        start := changeCase(jsonSpace(sql),1)
+        when not (prefix(start,"CREATE ") or prefix(start,"ALTER ") or prefix(start,"DROP ") or prefix(start,"INSERT ") or prefix(start,"UPDATE ") or prefix(start,"DELETE ") or prefix(start,"REPLACE ")) { sqlError() }
+        sqlRun(sql,0,0)
+        i = i+1
+    }
+    args := addItem(addItem(vectorValue(6,2),key),box(3,source))
+    sqlRun("INSERT INTO _orku_migrations(name,source) VALUES (?,?)",args,0)
+    sqlRun("COMMIT",0,0)
+    give asBool(1)
+}
+recordField(v,key) -> {
+    when load(v)!=7 { sqlError() }
+    i := 0
+    loop {
+        when i>=load(val(v)) { sqlError() }
+        when same(load(val(v)+8+i*16),key) { give listAt(v,i) }
+        i = i+1
+    }
+}
+sqlWrite(table,record,id) -> {
+    when load(record)!=7 { sqlError() }
+    n := load(val(record))
+    values := vectorValue(6,n+1)
+    keys := ""
+    marks := ""
+    i := 0
+    loop {
+        when i>=n { break }
+        key := sqlIdent(load(val(record)+8+16*i))
+        when i { keys = cat(keys,",") marks = cat(marks,",") }
+        keys = cat(keys,key)
+        when id { keys = cat(keys,"=?") }
+        marks = cat(marks,"?")
+        addItem(values,listAt(record,i))
+        i = i+1
+    }
+    when id { give sqlRun(cat("UPDATE ",cat(table,cat(" SET ",cat(keys," WHERE id=?")))),addItem(values,id),0) }
+    sqlRun(cat("INSERT INTO ",cat(table,cat(" (",cat(keys,cat(") VALUES (",cat(marks,")")))))),values,0)
+    give box(1,sq("sqlite3_last_insert_rowid",load(33554528),0,0))
+}
+sqlFetch(table,d,e,f,g,h,m) -> {
+    sql := cat("SELECT * FROM ",table)
+    args := 0
+    model := d
+    single := 0
+    when same(m,"find") {
+        single = 1
+        sql = cat(sql," WHERE id=?")
+        args = oneParam(d)
+        model = e
+    }
+    when same(m,"belongsTo") {
+        single = 1
+        sql = cat(sql," WHERE id=?")
+        args = oneParam(recordField(e,val(d)))
+        model = f
+    }
+    when same(m,"hasMany") {
+        model = f
+        sql = cat(sql,cat(" WHERE ",cat(table,cat(".",cat(sqlIdent(val(d)),"=? ORDER BY id")))))
+        args = oneParam(recordField(e,"id"))
+    }
+    when same(m,"manyToMany") {
+        model = h
+        sql = cat(sql,cat(" WHERE id IN (SELECT ",cat(sqlIdent(val(f)),cat(" FROM ",cat(sqlIdent(val(d)),cat(" WHERE ",cat(sqlIdent(val(e)),"=? ) ORDER BY id")))))))
+        args = oneParam(recordField(g,"id"))
+    }
+    when same(m,"rows") { sql = cat(sql," ORDER BY id") }
+    rows := sqlRun(sql,args,1)
+    n := load(val(rows))
+    result := vectorValue(6,n)
+    i := 0
+    loop {
+        when i>=n { break }
+        record := matchModel(listAt(rows,i),model,0)
+        when not record { sqlError() }
+        when single { give box(14,record) }
+        addItem(result,record)
+        i = i+1
+    }
+    when single { give box(14,0) }
+    give result
+}
+sqlAPI(a,b,d,e,f,g,h,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    when e { checkArg(e,byte(sig+4)-48) }
+    when f { checkArg(f,byte(sig+5)-48) }
+    when g { checkArg(g,byte(sig+6)-48) }
+    when h { checkArg(h,byte(sig+7)-48) }
+    lib := sqliteLibrary()
+    when same(m,"version") { give box(3,sq("sqlite3_libversion",0,0,0)) }
+    flags := 6
+    when same(m,"all") or same(m,"query") or same(m,"find") or same(m,"rows") or f { flags = 1 }
+    when foreign(lib,"sqlite3_open_v2",val(a),33554528,flags,0,0,0) { sqlError() }
+    sq("sqlite3_busy_timeout",load(33554528),3000,0)
+    sqlRun("PRAGMA foreign_keys=ON",0,0)
+    result := 0
+    when same(m,"migrate") { result = sqlMigrate(b,d) }
+    when same(m,"query") { result = box(3,jsonRender(sqlRun(val(b),d,1))) }
+    when same(m,"exec") { result = sqlRun(val(b),d,0) }
+    when not result {
+        table := sqlIdent(val(b))
+        when same(m,"all") { result = box(3,jsonRender(sqlRun(cat("SELECT * FROM ",table),0,1))) }
+        when same(m,"delete") { result = sqlRun(cat("DELETE FROM ",cat(table," WHERE id=?")),oneParam(d),0) }
+        when same(m,"update") { result = sqlWrite(table,e,d) }
+        when same(m,"insert") { result = sqlWrite(table,d,0) }
+        when not result { result = sqlFetch(table,d,e,f,g,h,m) }
+    }
+    sqlClose()
+    give result
+}

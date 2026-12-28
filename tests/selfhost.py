@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (folder / 'rt.ork').write_bytes(runtime)
     run(root / 'orku', 'bootstrap', 'cc.ork', 'rt.ork', 'stage3')
     assert (folder / 'stage3').read_bytes() == (root / 'orku').read_bytes()
-    (folder / 'cc.ork').write_bytes(compiler.replace(b'alpha.4-selfhost', b'probe'))
+    (folder / 'cc.ork').write_bytes(compiler.replace(b'alpha.11-native', b'probe'))
     run('./stage3', 'bootstrap', 'cc.ork', 'rt.ork', 'changed')
     assert b'probe' in run('./changed', '--version')
     (folder / 'cc.ork').write_bytes(compiler)

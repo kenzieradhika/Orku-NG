@@ -27,6 +27,7 @@ throwText(message) -> {
         when not writeText(fd,message) { exitProcess(125) }
         exitProcess(127)
     }
+    when load(33554544) { webFailure() }
     writeText(2,message)
     writeText(2,"\n")
     exitProcess(1)

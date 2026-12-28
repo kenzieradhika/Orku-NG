@@ -88,6 +88,19 @@ err(c, code) -> {
     }
     writeNumber(2,col)
     writeText(2,"  Orku Core\n")
+    when not load(c+288) {
+        start := load(tok+32)
+        end := start
+        loop { when not byte(end) or byte(end)==10 or byte(end)==13 { break } end = end+1 }
+        writeBytes(2,start,end-start)
+        writeText(2,"\n")
+        loop {
+            when start>=load(tok+40) { break }
+            when byte(start)==9 { writeText(2,"\t") } otherwise { writeText(2," ") }
+            start = charNext(start)
+        }
+        writeText(2,"^\n")
+    }
     exitProcess(2)
 }
 push(c) -> { emit(c,80) }
@@ -144,6 +157,7 @@ lookupCore(c,s) -> {
 typeRef(c) -> {
     when eat(c,"[") {
         t := typeRef(c)
+        store(c+376,t)
         need(c,"]")
         give 6
     }
@@ -265,7 +279,7 @@ callCore(c,name,n) -> {
     callUser(c,target,n)
     give t
 }
-collection(c,tag) -> {
+collection(c,tag,fields) -> {
     arg(c,tag)
     immediate(c,0)
     fix := load(c+8)+here(c)-8
@@ -277,15 +291,28 @@ collection(c,tag) -> {
     loop {
         when eat(c,end) { break }
         push(c)
+        hint := 0
+        elem := 0
         when tag==7 {
-            raw(c,identifier(c))
+            field := identifier(c)
+            spec := findSymbol(fields,field)
+            when not spec { err(c,"E101") }
+            hint = load(spec+24)
+            elem = load(spec+16)
+            raw(c,field)
             push(c)
             need(c,":")
         } otherwise {
             arg(c,0)
         }
         store(c+192,load(c+192)+1)
-        coreExpr(c,1,0)
+        actual := coreExpr(c,1,hint)
+        requireType(c,hint,actual)
+        when hint==6 or hint>=400 {
+            push(c)
+            arg(c,elem)
+            callUser(c,"recordName",2)
+        }
         store(c+192,load(c+192)-1)
         push(c)
         callUser(c,"appendValue",3)
@@ -355,7 +382,7 @@ coreAtom(c,hint) -> {
     }
     when same(s,"[") {
         when same(peek(c),"]") and hint!=6 and not load(c+192) { err(c,"E202") }
-        give collection(c,6)
+        give collection(c,6,0)
     }
     when same(s,"not") {
         requireType(c,2,coreExpr(c,8,2))
@@ -374,7 +401,7 @@ coreAtom(c,hint) -> {
     when same(s,"true") or same(s,"false") { give emitBox(c,2,same(s,"true")) }
     when findSymbol(load(c+112),s) {
         need(c,"{")
-        collection(c,7)
+        collection(c,7,load(findSymbol(load(c+112),s)+16))
         push(c)
         raw(c,s)
         push(c)
@@ -798,14 +825,20 @@ coreDefs(c) -> {
         when eat(c,"enum") { enumDef(c) next }
         when eat(c,"type") or eat(c,"struct") {
             name := identifier(c)
+            fields := reserve(c,8)
             need(c,"{")
             loop {
                 when eat(c,"}") { break }
-                identifier(c)
+                field := identifier(c)
+                when findSymbol(load(fields),field) { err(c,"E102") }
                 when same(peek(c),name) or (same(peek(c),"[") and same(load(load(load(c)+16)),name)) { err(c,"E202") }
-                typeRef(c)
+                ty := typeRef(c)
+                inner := 0
+                when ty>=400 { inner = ty-400 }
+                when ty==6 { inner = load(c+376) }
+                symbol(c,fields,field,inner,ty)
             }
-            symbol(c,c+112,name,0,0)
+            symbol(c,c+112,name,load(fields),0)
             next
         }
         when not isFunction(c) {

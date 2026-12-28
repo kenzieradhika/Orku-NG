@@ -1,0 +1,277 @@
+// Loopback HTTP service. A connection runs in a separate process so
+// handlers cannot carry request data into the next response.
+webState() -> {
+    when not load(33554552) { store(33554552,pool(144)) }
+    give load(33554552)
+}
+webRule(state,method,path,fn) -> {
+    when load(33554544) { rtFail("R312") }
+    node := pool(40)
+    store(node+8,method)
+    store(node+16,path)
+    store(node+24,fn)
+    list := state
+    when not path { list = state+8 } otherwise {
+        when byte(path)!=47 { rtFail("R312") }
+        param := findText(path,"/:")
+        when param {
+            when not byte(param+2) or findText(param+2,"/") { rtFail("R312") }
+            store(node+16,span(path,param+1))
+            store(node+32,1)
+        }
+    }
+    loop {
+        when not load(list) { store(list,node) give 0 }
+        list = load(list)
+        when path and same(method,load(list+8)) and same(load(node+16),load(list+16)) and load(node+32)==load(list+32) { rtFail("R312") }
+    }
+}
+htmlEscape(s) -> {
+    p := pool(length(s)*6+1)
+    q := p
+    loop {
+        x := byte(s)
+        when not x { give p }
+        s = s+1
+        when x==38 { q = moveBytes(q,"&amp;",5) next }
+        when x==60 { q = moveBytes(q,"&lt;",4) next }
+        when x==62 { q = moveBytes(q,"&gt;",4) next }
+        when x==34 { q = moveBytes(q,"&quot;",6) next }
+        when x==39 { q = moveBytes(q,"&#39;",5) next }
+        poke(q,x)
+        q = q+1
+    }
+}
+htmlTemplate(s,model) -> {
+    result := ""
+    loop {
+        slot := findText(s,"[[")
+        when not slot { give box(3,cat(result,s)) }
+        end := findText(slot+2,"]]")
+        when not end { rtFail("R312") }
+        x := load(member(model,span(slot+2,end)))
+        result = cat(result,cat(span(s,slot),htmlEscape(render(x))))
+        s = end+2
+    }
+}
+webAPI(a,b,d,e,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    state := webState()
+    when same(m,"route") { give webRule(state,val(a),val(b),val(d)) }
+    when same(m,"socket") { give webRule(state,"WS",val(a),val(b)) }
+    when same(m,"before") { give webRule(state,0,0,val(a)) }
+    when same(m,"requireBearer") {
+        when load(33554544) or not byte(val(a)) { rtFail("R314") }
+        store(state+16,val(a))
+        give 0
+    }
+    when same(m,"json") {
+        store(state+48,"application/json; charset=utf-8")
+        give box(3,jsonRender(a))
+    }
+    when same(m,"render") {
+        store(state+48,"text/html; charset=utf-8")
+        give htmlTemplate(val(a),b)
+    }
+    when same(m,"status") {
+        when not load(33554544) or val(a)<200 or val(a)>599 { rtFail("R312") }
+        store(state+40,val(a))
+        give 0
+    }
+    when same(m,"header") {
+        when not load(33554544) { rtFail("R312") }
+        give box(3,requestHeader(state,changeCase(val(a),0)))
+    }
+    when load(33554544) or not load(state) or val(b)<1 or val(b)>1000000 { rtFail("R312") }
+    when e { checkArg(e,3) store(state+24,tlsContext(val(d),val(e))) }
+    when load(state+16) {
+        when not e { rtFail("R314") }
+        token := environment(load(state+16))
+        when length(token)<32 or length(token)>1024 { rtFail("R314") }
+        p := token
+        loop {
+            when not byte(p) { break }
+            ch := byte(p)
+            when not ((ch>=48 and ch<=57) or (ch>=65 and ch<=90) or (ch>=97 and ch<=122) or ch==45 or ch==46 or ch==95 or ch==126 or ch==43 or ch==47 or ch==61) { rtFail("R314") }
+            p = p+1
+        }
+        store(state+32,token)
+    }
+    give webServe(state,val(a),val(b))
+}
+requestHeader(state,key) -> {
+    node := load(state+56)
+    loop {
+        when not node { give "" }
+        when same(load(node+8),key) { give load(node+16) }
+        node = load(node)
+    }
+}
+webReply(state,code,body) -> {
+    reason := "OK"
+    when code==201 { reason = "Created" }
+    when code==204 { reason = "No Content" body = "" }
+    when code==400 { reason = "Bad Request" }
+    when code==401 { reason = "Unauthorized" }
+    when code==403 { reason = "Forbidden" }
+    when code==404 { reason = "Not Found" }
+    when code==405 { reason = "Method Not Allowed" }
+    when code==413 { reason = "Content Too Large" }
+    when code==415 { reason = "Unsupported Media Type" }
+    when code==422 { reason = "Unprocessable Content" }
+    when code==500 { reason = "Internal Server Error" }
+    when not body { body = reason }
+    h := cat("HTTP/1.1 ",cat(intText(code),cat(" ",cat(reason,"\r\n"))))
+    when code==401 { h = cat(h,"WWW-Authenticate: Bearer\r\n") }
+    h = cat(h,cat("Content-Type: ",cat(load(state+48),"\r\nConnection: close\r\nContent-Length: ")))
+    reply := cat(h,cat(intText(length(body)),cat("\r\n\r\n",body)))
+    give channelWrite(state,reply,length(reply))
+}
+webFailure() -> {
+    state := webState()
+    store(33554544,0)
+    when not load(state+112) {
+        store(state+48,"text/plain")
+        webReply(state,500,0)
+    }
+    exitProcess(0)
+}
+webDispatch(state,method,path,body) -> {
+    node := load(state+8)
+    loop {
+        when not node { break }
+        result := invokeRoute(load(node+24),box(3,method),box(3,path))
+        when not result or not truth(result) {
+            code := load(state+40)
+            when code==200 { code = 403 }
+            give webReply(state,code,0)
+        }
+        node = load(node)
+    }
+    dynamic := 0
+    status := 404
+    loop {
+        when dynamic>1 { give webReply(state,status,0) }
+        r := load(state)
+        loop {
+            when not r { break }
+            root := load(r+16)
+            when load(r+32)==dynamic and prefix(path,root) {
+                param := path+length(root)
+                when (not dynamic and not byte(param)) or (dynamic and byte(param) and not findText(param,"/")) {
+                    status = 405
+                    upgrade := byte(requestHeader(state,"upgrade"))
+                    when same(load(r+8),"WS") and upgrade and same(method,"GET") {
+                        give websocket(state,r,param,body)
+                    }
+                    when same(load(r+8),method) and not upgrade {
+                        result := invokeRoute(load(r+24),box(3,body),box(3,param))
+                        checkArg(result,3)
+                        give webReply(state,load(state+40),val(result))
+                    }
+                }
+            }
+            r = load(r)
+        }
+        dynamic = dynamic+1
+    }
+}
+handleRequest(state) -> {
+    store(state+40,200)
+    store(state+48,"text/plain; charset=utf-8")
+    head := pool(8193)
+    i := 0
+    loop {
+        when i>=8192 or not channelRead(state,head+i,1) or not byte(head+i) { give webReply(state,400,0) }
+        i = i+1
+        when i>=4 and prefix(head+i-4,"\r\n\r\n") { break }
+    }
+    end := findText(head,"\r\n")
+    parts := splitText(span(head,end)," ","split")
+    when load(val(parts))!=3 { give webReply(state,400,0) }
+    method := val(listAt(parts,0))
+    path := val(listAt(parts,1))
+    version := val(listAt(parts,2))
+    when byte(path)!=47 or not (same(version,"HTTP/1.1") or same(version,"HTTP/1.0")) { give webReply(state,400,0) }
+    store(state+104,same(version,"HTTP/1.1"))
+    query := findText(path,"?")
+    when query { path = span(path,query) }
+    p := end+2
+    loop {
+        when prefix(p,"\r\n") { break }
+        end = findText(p,"\r\n")
+        split := findText(p,":")
+        when not end or not split or split>=end or split==p { give webReply(state,400,0) }
+        key := changeCase(span(p,split),0)
+        q := key
+        loop {
+            when not byte(q) { break }
+            when byte(q)<=32 or byte(q)>=127 { give webReply(state,400,0) }
+            q = q+1
+        }
+        node := load(state+56)
+        loop {
+            when not node { break }
+            when same(load(node+8),key) { give webReply(state,400,0) }
+            node = load(node)
+        }
+        when same(key,"transfer-encoding") { give webReply(state,400,0) }
+        node = pool(24)
+        store(node,load(state+56))
+        store(node+8,key)
+        value := val(textAPI(box(3,span(split+1,end)),0,0,"trim","33"))
+        store(node+16,value)
+        store(state+56,node)
+        p = end+2
+    }
+    when load(state+32) and not bearerOK(state) { give webReply(state,401,0) }
+    size := requestHeader(state,"content-length")
+    n := 0
+    loop {
+        when not byte(size) { break }
+        when not jsonDigit(size) { give webReply(state,400,0) }
+        n = n*10+byte(size)-48
+        when n>1048576 { give webReply(state,413,0) }
+        size = size+1
+    }
+    body := pool(n+1)
+    when not channelRead(state,body,n) or length(body)!=n { give webReply(state,400,0) }
+    give webDispatch(state,method,path,body)
+}
+webServe(state,port,maxRequests) -> {
+    fd := localSocket(port,1)
+    when fd<0 { rtFail("R312") }
+    store(state+80,port)
+    i := 0
+    status := pool(8)
+    loop {
+        when i>=maxRequests { break }
+        peer := sys(43,fd,0,0,0,0,0)
+        when peer<0 { break }
+        pid := sys(57,0,0,0,0,0,0)
+        when not pid {
+            netClose(fd)
+            store(33554488,0)
+            store(33554544,1)
+            store(state+64,peer)
+            netTimeout(peer)
+            sys(37,30,0,0,0,0,0)
+            when not load(state+24) or tlsAccept(state) {
+                handleRequest(state)
+                when load(state+72) { tls("SSL_shutdown",load(state+72),0,0) }
+            }
+            netClose(peer)
+            exitProcess(0)
+        }
+        netClose(peer)
+        when pid<0 { break }
+        loop { when sys(61,pid,status,0,0,0,0)!= -4 { break } }
+        i = i+1
+    }
+    netClose(fd)
+    when load(state+24) {
+        tls("SSL_CTX_free",load(state+24),0,0)
+        store(state+24,0)
+    }
+    give box(1,i)
+}

@@ -1,0 +1,104 @@
+use web
+use json
+use sqlite
+
+struct Menu {
+    nama String
+    harga Int
+}
+struct Baris {
+    id Int
+    nama String
+    harga Int
+}
+struct Dibuat { id Int }
+struct Pesan { pesan String }
+
+izin(metode: String, jalur: String): Bool -> {
+    when (metode == "POST" or metode == "PUT") and web.header("Content-Type") != "application/json" {
+        web.status(415)
+        give false
+    }
+    give true
+}
+
+simpan(body: String, param: String): String -> {
+    model := Menu {
+        nama: ""
+        harga: 0
+    }
+    input := json.decode(body, model)
+    data := valueOr(input, model)
+    when not present(input) or len(data.nama) == 0 or data.harga < 0 {
+        web.status(422)
+        give web.json(Pesan { pesan: "Data menu tidak valid" })
+    }
+    when param != "" {
+        target := int(param) else {
+            web.status(400)
+            give web.json(Pesan { pesan: "ID tidak valid" })
+        }
+        when sqlite.update("menu.db", "menu", target, data) == 0 {
+            web.status(404)
+            give web.json(Pesan { pesan: "Menu tidak ditemukan" })
+        }
+        give web.json(Dibuat { id: target })
+    }
+    id := sqlite.insert("menu.db", "menu", data)
+    web.status(201)
+    give web.json(Dibuat { id: id })
+}
+
+baris(): Baris -> Baris {
+    id: 0
+    nama: ""
+    harga: 0
+}
+
+daftar(body: String, param: String): String -> {
+    hasil := sqlite.query("menu.db", "SELECT id, nama, harga FROM menu ORDER BY id LIMIT 100")
+    kosong: [Baris] := []
+    give web.json(valueOr(json.decode(hasil, kosong), kosong))
+}
+
+detail(body: String, param: String): String -> {
+    id := int(param) else {
+        web.status(400)
+        give web.json(Pesan { pesan: "ID tidak valid" })
+    }
+    data := sqlite.find("menu.db", "menu", id, baris())
+    when not present(data) {
+        web.status(404)
+        give web.json(Pesan { pesan: "Menu tidak ditemukan" })
+    }
+    give web.json(valueOr(data, baris()))
+}
+
+hapus(body: String, param: String): String -> {
+    id := int(param) else {
+        web.status(400)
+        give web.json(Pesan { pesan: "ID tidak valid" })
+    }
+    when sqlite.delete("menu.db", "menu", id) == 0 {
+        web.status(404)
+        give web.json(Pesan { pesan: "Menu tidak ditemukan" })
+    }
+    web.status(204)
+    give ""
+}
+
+halaman(body: String, param: String): String -> {
+    give web.render("<h1>[[pesan]]</h1>", Pesan { pesan: "Menu & Harga" })
+}
+
+sqlite.migrate("menu.db", "001-menu", [
+        "CREATE TABLE menu (id INTEGER PRIMARY KEY, nama TEXT NOT NULL, harga INTEGER NOT NULL CHECK(harga >= 0))"
+    ])
+web.before(izin)
+web.route("POST", "/menu", simpan)
+web.route("PUT", "/menu/:id", simpan)
+web.route("DELETE", "/menu/:id", hapus)
+web.route("GET", "/menu", daftar)
+web.route("GET", "/menu/:id", detail)
+web.route("GET", "/", halaman)
+out web.serve(8080, 100)

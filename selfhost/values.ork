@@ -1,6 +1,7 @@
 // Orku Core runtime. The RW page in the ELF holds the bump cursor,
 // slab limit, current source name and active line. Only data is writable.
 rtFail(code) -> {
+    when load(33554544) and not load(33554488) and not load(33554496) { webFailure() }
     when load(33554488) or load(33554496) { throwText(exceptionText(code)) }
     writeText(2, code)
     writeText(2, "  ")
@@ -282,7 +283,7 @@ duplicate(v) -> {
     p := val(v)
     n := load(p)
     dest := vectorValue(load(v), n)
-    when load(v)==7 { store(dest+16,load(v+16)) }
+    store(dest+16,load(v+16))
     i := 0
     loop {
         when i >= n { break }

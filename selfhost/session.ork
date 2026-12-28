@@ -24,6 +24,8 @@ sessionCopy(base,x) -> {
     dest := sessionAlloc(base,24)
     store(dest,t)
     store(dest+8,v)
+    when t==15 { store(dest+16,sessionString(base,load(x+16))) }
+    when t==6 or t==14 { store(dest+16,load(x+16)) }
     when t==3 or t==13 or t==15 { store(dest+8,sessionString(base,v)) }
     when t==14 { store(dest+8,sessionCopy(base,v)) }
     when t==9 {

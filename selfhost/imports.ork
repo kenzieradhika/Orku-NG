@@ -1,6 +1,10 @@
 // A signature starts with the result tag, followed by argument tags.
 // Zero denotes polymorphic values. The compiler and runtime share the tags.
 librarySpec(mod) -> {
+    when same(mod,"web") { give "webAPI route:0338 before:08 socket:038 serve:111 https:11133 status:01 header:33 json:30 render:337 requireBearer:03" }
+    when same(mod,"mysql") { give "mysqlAPI query:3336 exec:1336" }
+    when same(mod,"postgres") { give "postgresAPI query:3336 exec:1336" }
+    when same(mod,"sqlite") { give "sqlAPI version:3 exec:1336 query:3336 all:333 migrate:2336 insert:1337 update:13317 delete:1331 find:03317 rows:6337 hasMany:633377 belongsTo:033377 manyToMany:63333377" }
     when same(mod,"http") { give "httpAPI get:313 serve:213" }
     when same(mod,"text") or same(mod,"string") {
         give "textAPI trim:33 trimStart:33 trimEnd:33 upper:33 lower:33 normalize:33 words:63 byteLen:13 byteAt:131 at:331 chars:63 lines:63 splitLines:63 slice:3311 split:633 join:363 replace:3333 replaceAll:3333 replaceFirst:3333 repeat:331 contains:233 starts:233 ends:233 equalsIgnoreCase:233 compare:133 indexOf:133 count:133 padStart:3313 padEnd:3313"
@@ -21,10 +25,11 @@ librarySpec(mod) -> {
     when same(mod,"hex") { give "hexAPI encode:33 decode:33" }
     when same(mod,"url") { give "urlAPI encode:33 decode:33" }
     when same(mod,"base64") { give "base64API encode:33 decode:33" }
-    when same(mod,"json") { give "jsonAPI quote:33 valid:23 parse:03 stringify:30 kind:30 get:003 at:001 len:10 has:203 asString:30 asBool:20 asInt:10 asFloat:40" }
+    when same(mod,"json") { give "jsonAPI encode:30 decode:030 quote:33 valid:23 parse:03 stringify:30 kind:30 get:003 at:001 len:10 has:203 asString:30 asBool:20 asInt:10 asFloat:40" }
     give 0
 }
 registerLibrary(c,name) -> {
+    when same(name,"sqlite") or same(name,"postgres") or same(name,"mysql") or same(name,"web") { store(c+368,1) }
     spec := librarySpec(name)
     when not spec { err(c,"E101") }
     target := reserve(c,length(spec)+1)
@@ -50,12 +55,17 @@ libraryCall(c,entry,n) -> {
     }
     sig := span(p+1,signatureEnd(p+1))
     ar := length(sig)-1
+    last := 0
+    width := 3
+    when same(load(entry),"web") { width = 4 }
+    when same(load(entry),"sqlite") { width = 7 }
     when eat(c,"(") {
         when not eat(c,")") {
             loop {
                 when n>=ar { err(c,"E200") }
                 want := byte(sig+n+1)-48
-                requireType(c,want,coreExpr(c,1,want))
+                when want==8 { routeAddress(c,method) last = 8 } otherwise { last = coreExpr(c,1,want) }
+                requireType(c,want,last)
                 push(c)
                 n = n+1
                 when eat(c,")") { break }
@@ -68,13 +78,22 @@ libraryCall(c,entry,n) -> {
         push(c)
         n = 3
     }
+    when n==2 and (same(method,"exec") or same(method,"query")) {
+        arg(c,6)
+        arg(c,0)
+        callUser(c,"vectorValue",2)
+        push(c)
+        n = 3
+    }
     when n!=ar { err(c,"E200") }
-    loop { when n>=3 { break } arg(c,0) n = n+1 }
+    loop { when n>=width { break } arg(c,0) n = n+1 }
     raw(c,method)
     push(c)
     raw(c,sig)
     push(c)
-    callUser(c,load(entry+16),5)
+    callUser(c,load(entry+16),width+2)
+    when same(method,"decode") and same(load(entry),"json") { give 400+last }
+    when same(method,"find") or same(method,"belongsTo") { give 407 }
     give byte(sig)-48
 }
 signatureEnd(p) -> {
@@ -82,4 +101,16 @@ signatureEnd(p) -> {
 }
 compound(s) -> {
     give same(s,"+=") or same(s,"-=") or same(s,"*=") or same(s,"/=") or same(s,"%=")
+}
+routeAddress(c,method) -> {
+    name := identifier(c)
+    fn := findSymbol(load(c+120),name)
+    info := findSymbol(load(c+280),name)
+    when not fn or not info or load(info+24)!=2 { err(c,"E200") }
+    params := load(info+16)
+    requireType(c,3,load(params))
+    requireType(c,3,load(params+8))
+    when same(method,"before") { requireType(c,2,load(fn+24)) } otherwise { requireType(c,3,load(fn+24)) }
+    symbolEntry := findSymbol(load(c+32),load(fn+16))
+    emitBox(c,8,4194304+load(symbolEntry+16))
 }

@@ -785,6 +785,7 @@ compile(c, source) -> {
     }
     } otherwise {
         exceptionABI(c)
+        hostBridge(c)
         id := moduleKey(load(c+56))
         when id { symbol(c,c+312,id,0,0) }
         coreDefs(c)
@@ -825,6 +826,7 @@ compile(c, source) -> {
         patch = load(patch + 8)
     }
     header(c, start)
+    when load(c+368) { hostHeader(c) }
 }
 defaultName(path) -> {
     n := length(path)
@@ -864,10 +866,10 @@ writeProgram(c,dest) -> {
         }
         prior := sys(2,dest,133120,0,0,0,0)
         when prior>=0 {
-            magic := reserve(c,256)
-            n := sys(0,prior,magic,256,0,0,0)
+            magic := reserve(c,512)
+            n := sys(0,prior,magic,512,0,0,0)
             sys(3,prior,0,0,0,0,0)
-            when n==256 and load(magic)==282584257676671 and same(magic+232,"Orku-System-ELF") {
+            when n==512 and load(magic)==282584257676671 and (same(magic+232,"Orku-System-ELF") or same(magic+400,"Orku-System-ELF")) {
                 when sys(82,path,dest,0,0,0,0)==0 { give 0 }
             }
         }
@@ -879,11 +881,12 @@ writeProgram(c,dest) -> {
 main(args) -> {
     count := load(args)
     when count==2 and same(load(args+16),"repl") { give repl() }
-    when count == 2 and same(load(args + 16), "--version") {
-        lineText("orku 0.1.0-alpha.4-selfhost")
+    when count==2 and (same(load(args+16),"--help") or same(load(args+16),"-h")) { usage(1) give 0 }
+    when count == 2 and (same(load(args + 16), "--version") or same(load(args+16),"-V")) {
+        lineText("orku 0.1.0-alpha.11-native")
         give 0
     }
-    when count<2 { give 2 }
+    when count<2 { give usage(2) }
     command := load(args+16)
     when same(command,"add") or same(command,"install") or same(command,"pack") or same(command,"list") { give packageCommand(args,command) }
     when same(command,"fmt") { give fmtCommand(args) }
@@ -920,6 +923,10 @@ main(args) -> {
     }
     projectDest := 0
     when same(command,"build") and count==4 and same(path,"-o") { projectDest = load(args+32) path = projectEntry() count = 3 }
+    when same(command,"ir") and count!=3 { give usage(2) }
+    when same(command,"build") and count!=2 and count!=3 and count!=5 { give usage(2) }
+    when same(command,"build") and count==5 and not same(load(args+32),"-o") { give usage(2) }
+    when not (same(command,"build") or same(command,"run") or same(command,"ir") or same(command,"check") or same(command,"doc") or same(command,"debug") or same(command,"lint") or same(command,"bootstrap")) { give usage(2) }
     stdinMode := 0
     when same(command,"check") and count==4 and same(path,"--stdin") {
         stdinMode = 1

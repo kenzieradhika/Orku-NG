@@ -1,0 +1,219 @@
+// Client drivers use loopback only. Never put a password in a command,
+// diagnostic or generated image. The ELF reads profiles at execution time.
+environment(key) -> {
+    x := osAPI(box(3,key),0,0,"env","33")
+    when not x { give "" }
+    give val(x)
+}
+dbProfile(key,pg) -> {
+    when not byte(key) or length(key)>80 { rtFail("R315") }
+    p := key
+    loop {
+        ch := byte(p)
+        when not ch { break }
+        when not (ch==95 or (ch>=65 and ch<=90) or (ch>=97 and ch<=122) or (p>key and ch>=48 and ch<=57)) { rtFail("R315") }
+        p = p+1
+    }
+    db := environment(cat(key,"_DATABASE"))
+    user := environment(cat(key,"_USER"))
+    pass := environment(cat(key,"_PASSWORD"))
+    port := environment(cat(key,"_PORT"))
+    when not byte(db) or not byte(user) or not byte(pass) { throwText("R315 Profil database belum lengkap") }
+    when not byte(port) {
+        port = "3306"
+        when pg { port = "5432" }
+    }
+    num := convert(box(3,port))
+    when not num or val(num)<=0 or val(num)>65535 or byte(port)==43 { throwText("R315 Port database tidak sah") }
+    cfg := pool(80)
+    store(cfg,"127.0.0.1")
+    store(cfg+8,"127.0.0.1")
+    store(cfg+16,port)
+    store(cfg+24,user)
+    store(cfg+32,pass)
+    store(cfg+40,db)
+    store(cfg+48,"3")
+    store(cfg+56,"UTF8")
+    store(cfg+64,"-c statement_timeout=5000")
+    give cfg
+}
+dbParam(x) -> {
+    when load(x)==14 { x = val(x) }
+    when not x { give 0 }
+    when load(x)==6 or load(x)==7 or load(x)==9 { rtFail("R315") }
+    give render(x)
+}
+dbCall(ctx,name,a,b,d) -> { give foreign(load(ctx),name,a,b,d,0,0,0) }
+dbFinish(ctx) -> {
+    pg := load(ctx+24)
+    when load(ctx+16) {
+        when pg { dbCall(ctx,"PQclear",load(ctx+16),0,0) } otherwise { dbCall(ctx,"mysql_free_result",load(ctx+16),0,0) }
+    }
+    when load(ctx+8) {
+        when pg { dbCall(ctx,"PQfinish",load(ctx+8),0,0) } otherwise { dbCall(ctx,"mysql_close",load(ctx+8),0,0) }
+    }
+}
+dbFail(ctx) -> {
+    dbFinish(ctx)
+    throwText("R315 Pernyataan atau bentuk hasil database tidak sesuai")
+}
+dbResult(ctx) -> {
+    pg := load(ctx+24)
+    result := load(ctx+16)
+    when not result { dbFail(ctx) }
+    width := 0
+    height := 0
+    when pg {
+        width = dbCall(ctx,"PQnfields",result,0,0)
+        height = dbCall(ctx,"PQntuples",result,0,0)
+    } otherwise { width = dbCall(ctx,"mysql_num_fields",result,0,0) }
+    when width<1 or width>4096 { dbFail(ctx) }
+    names := pool(width*8)
+    j := 0
+    loop {
+        when j==width { break }
+        key := 0
+        when pg { key = dbCall(ctx,"PQfname",result,j,0) } otherwise {
+            field := dbCall(ctx,"mysql_fetch_field_direct",result,j,0)
+            when field { key = load(field) }
+        }
+        when not key { dbFail(ctx) }
+        store(names+8*j,key)
+        j = j+1
+    }
+    rows := vectorValue(6,10000)
+    i := 0
+    size := 0
+    loop {
+        values := 0
+        lengths := 0
+        when pg {
+            when i>=height { break }
+        } otherwise {
+            values = dbCall(ctx,"mysql_fetch_row",result,0,0)
+            when not values { break }
+            lengths = dbCall(ctx,"mysql_fetch_lengths",result,0,0)
+            when not lengths { dbFail(ctx) }
+        }
+        when i>=10000 { dbFail(ctx) }
+        row := vectorValue(11,width)
+        j = 0
+        loop {
+            when j>=width { break }
+            s := 0
+            n := 0
+            when pg {
+                when not dbCall(ctx,"PQgetisnull",result,i,j) {
+                    s = dbCall(ctx,"PQgetvalue",result,i,j)
+                    n = dbCall(ctx,"PQgetlength",result,i,j)
+                }
+            } otherwise { s = load(values+8*j) n = load(lengths+8*j) }
+            key := load(names+8*j)
+            size = size+n+length(key)+4
+            when size>4194304 or jsonLookup(row,key) { dbFail(ctx) }
+            value := box(10,0)
+            when s {
+                when length(s)!=n { dbFail(ctx) }
+                value = box(3,s)
+            }
+            appendValue(row,key,value)
+            j = j+1
+        }
+        addItem(rows,box(3,jsonRender(row)))
+        i = i+1
+    }
+    when not pg and dbCall(ctx,"mysql_errno",load(ctx+8),0,0) { dbFail(ctx) }
+    give box(3,cat("[",cat(val(joinText(rows,",")),"]")))
+}
+postgresAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    cfg := dbProfile(val(a),1)
+    ctx := pool(32)
+    store(ctx+24,1)
+    lib := openLibrary("libpq.so.5")
+    store(ctx,lib)
+    keys := pool(80)
+    store(keys,"host")
+    store(keys+8,"hostaddr")
+    store(keys+16,"port")
+    store(keys+24,"user")
+    store(keys+32,"password")
+    store(keys+40,"dbname")
+    store(keys+48,"connect_timeout")
+    store(keys+56,"client_encoding")
+    store(keys+64,"options")
+    n := load(val(d))
+    params := pool(8*n+8)
+    i := 0
+    loop {
+        when i>=n { break }
+        store(params+8*i,dbParam(listAt(d,i)))
+        i = i+1
+    }
+    db := dbCall(ctx,"PQconnectdbParams",keys,cfg,0)
+    store(ctx+8,db)
+    when not db or dbCall(ctx,"PQstatus",db,0,0) {
+        dbFinish(ctx)
+        throwText("R315 Koneksi PostgreSQL gagal")
+    }
+    result := foreign(lib,"PQexecParams",db,val(b),n,0,params,0)
+    store(ctx+16,result)
+    query := same(m,"query")
+    when not result or dbCall(ctx,"PQresultStatus",result,0,0)!=1+query { dbFail(ctx) }
+    answer := box(1,0)
+    when query { answer = dbResult(ctx) } otherwise {
+        count := dbCall(ctx,"PQcmdTuples",result,0,0)
+        when count and byte(count) { answer = convert(box(3,count)) }
+    }
+    dbFinish(ctx)
+    give answer
+}
+mysqlSend(ctx,sql) -> {
+    when dbCall(ctx,"mysql_real_query",load(ctx+8),sql,length(sql)) { dbFail(ctx) }
+}
+mysqlLiteral(s) -> {
+    when not s { give "NULL" }
+    give cat("CONVERT(X'",cat(val(percentCodec(s,1,0)),"' USING utf8mb4)"))
+}
+mysqlAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    cfg := dbProfile(val(a),0)
+    ctx := pool(32)
+    lib := openLibrary("libmariadb.so.3")
+    store(ctx,lib)
+    cmd := "EXECUTE orku_stmt"
+    sets := ""
+    i := 0
+    loop {
+        when i>=load(val(d)) { break }
+        k := cat("@orku_",intText(i))
+        when i { sets = cat(sets,",") cmd = cat(cmd,",") } otherwise { sets = "SET " cmd = cat(cmd," USING ") }
+        sets = cat(sets,cat(k,cat("=",mysqlLiteral(dbParam(listAt(d,i))))))
+        cmd = cat(cmd,k)
+        i = i+1
+    }
+    db := dbCall(ctx,"mysql_init",0,0,0)
+    store(ctx+8,db)
+    timeout := pool(16)
+    store(timeout,5)
+    when not db or dbCall(ctx,"mysql_options",db,0,timeout) or dbCall(ctx,"mysql_options",db,7,"utf8mb4") or dbCall(ctx,"mysql_options",db,8,timeout+8) or dbCall(ctx,"mysql_options",db,11,timeout) or dbCall(ctx,"mysql_options",db,12,timeout) { dbFail(ctx) }
+    port := val(convert(box(3,load(cfg+16))))
+    when not foreign(lib,"mysql_real_connect",db,load(cfg),load(cfg+24),load(cfg+32),load(cfg+40),port) {
+        dbFinish(ctx)
+        throwText("R315 Koneksi MySQL gagal")
+    }
+    mysqlSend(ctx,cat("SET @orku_sql=",mysqlLiteral(val(b))))
+    mysqlSend(ctx,"PREPARE orku_stmt FROM @orku_sql")
+    when i { mysqlSend(ctx,sets) }
+    mysqlSend(ctx,cmd)
+    answer := 0
+    when same(m,"query") {
+        store(ctx+16,dbCall(ctx,"mysql_use_result",db,0,0))
+        answer = dbResult(ctx)
+    } otherwise {
+        when dbCall(ctx,"mysql_field_count",db,0,0) { dbFail(ctx) }
+        answer = box(1,dbCall(ctx,"mysql_affected_rows",db,0,0))
+    }
+    dbFinish(ctx)
+    give answer
+}

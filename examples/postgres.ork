@@ -1,0 +1,3 @@
+use postgres
+
+out postgres.query("ORKU_PG", "SELECT $1::text AS nama, $2::text AS kota", ["Wedang", "Magelang"])

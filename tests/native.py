@@ -27,7 +27,8 @@ def compare(case):
             for directory in (tmp, target):
                 Path(directory, name).write_text(content, encoding="utf-8")
         data = case.get("stdin", "").encode()
-        ref = invoke(tmp, ORKU, "run", src.name, *case.get("args", []), data=data)
+        args = tuple(case.get("args", ()))
+        ref = invoke(tmp, ORKU, "run", src.name, *args, data=data)
         build = invoke(tmp, ORKU, "build", src.name, env={"PATH": ""})
         exe = Path(tmp, "main")
         if (case.get("diagnostic") or "").startswith("E"):
@@ -38,7 +39,7 @@ def compare(case):
         binary = exe.rename(Path(target, "standalone"))
         headers = subprocess.check_output(["readelf", "-lW", binary])
         assert b"INTERP" not in headers and b"DYNAMIC" not in headers
-        actual = invoke(target, binary, *case.get("args", []), data=data, env={"PATH": ""})
+        actual = invoke(target, binary, *args, data=data, env={"PATH": ""})
         assert actual == ref, (case["id"], actual, ref)
         if "expected" in case:
             assert actual == (0, case["expected"].encode(), b''), (case["id"], actual)
@@ -74,6 +75,16 @@ def cli():
         assert invoke(tmp, *args)[0] != 0
         assert dest.is_symlink()
         assert not list(Path(tmp).glob('.orku-*'))
+        source.write_text('out 1 + "a"')
+        status, out, err = invoke(tmp, ORKU, "check", source.name)
+        assert status == 2 and out == b"" and b'out 1 + "a"\n' in err and b"^" in err
+        assert invoke(tmp, ORKU, "--version") == (0, b"orku 0.1.0-alpha.11-native\n", b"")
+        status, out, err = invoke(tmp, ORKU, "--help")
+        assert status == 0 and b"Usage:" in out and err == b""
+        status, out, err = invoke(tmp, ORKU, "build", source.name, "-o")
+        assert status == 2 and out == b"" and b"Usage:" in err
+        status, out, err = invoke(tmp, ORKU, "ir", source.name, "extra")
+        assert status == 2 and out == b"" and b"Usage:" in err
 
 
 extra = [

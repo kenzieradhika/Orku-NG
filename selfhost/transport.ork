@@ -1,0 +1,211 @@
+// TLS and WebSocket handshake primitives come from the platform OpenSSL 3.
+// All HTTP parsing, routing, framing and process management are Orku.
+tls(name,x,y,z) -> {
+    when not load(33554560) { store(33554560,openLibrary("libssl.so.3")) }
+    give foreign(load(33554560),name,x,y,z,0,0,0)
+}
+cryptoCall(name,x,y,z) -> {
+    when not load(33554568) { store(33554568,openLibrary("libcrypto.so.3")) }
+    give foreign(load(33554568),name,x,y,z,0,0,0)
+}
+tlsContext(cert,key) -> {
+    ctx := tls("SSL_CTX_new",tls("TLS_server_method",0,0,0),0,0)
+    when not ctx { rtFail("R313") }
+    tls("SSL_CTX_set_options",ctx,1073872896,0)
+    when foreign(load(33554560),"SSL_CTX_ctrl",ctx,123,771,0,0,0)!=1 or tls("SSL_CTX_use_certificate_chain_file",ctx,cert,0)!=1 or tls("SSL_CTX_use_PrivateKey_file",ctx,key,1)!=1 or tls("SSL_CTX_check_private_key",ctx,0,0)!=1 {
+        tls("SSL_CTX_free",ctx,0,0)
+        rtFail("R313")
+    }
+    give ctx
+}
+tlsAccept(state) -> {
+    ssl := tls("SSL_new",load(state+24),0,0)
+    store(state+72,ssl)
+    when not ssl or tls("SSL_set_fd",ssl,load(state+64),0)!=1 { give 0 }
+    store(state+88,foreignSymbol(load(33554560),"SSL_read"))
+    store(state+96,foreignSymbol(load(33554560),"SSL_write"))
+    give tls("SSL_accept",ssl,0,0)==1
+}
+bearerOK(state) -> {
+    header := requestHeader(state,"authorization")
+    secret := load(state+32)
+    when length(header)!=length(secret)+7 or not same(changeCase(span(header,header+7),0),"bearer ") { give 0 }
+    give cryptoCall("CRYPTO_memcmp",header+7,secret,length(secret))==0
+}
+channelRead(state,p,n) -> {
+    loop {
+        when not n { give 1 }
+        k := 0
+        when load(state+72) {
+            k = callForeign(load(state+88),load(state+72),p,n,0,0,0)
+        } otherwise { k = sys(0,load(state+64),p,n,0,0,0) }
+        when k<=0 or k>n { give 0 }
+        p = p+k
+        n = n-k
+    }
+}
+channelWrite(state,p,n) -> {
+    when not load(state+72) { give netSend(load(state+64),p,n) }
+    loop {
+        when not n { give 1 }
+        k := callForeign(load(state+96),load(state+72),p,n,0,0,0)
+        when k<=0 or k>n { give 0 }
+        p = p+k
+        n = n-k
+    }
+}
+validUTF(s,n) -> {
+    i := 0
+    loop {
+        when i==n { give 1 }
+        ch := byte(s+i)
+        i = i+1
+        when ch<128 { next }
+        when ch<194 or ch>244 or i>=n { give 0 }
+        second := byte(s+i)
+        when (ch==224 and second<160) or (ch==237 and second>=160) or (ch==240 and second<144) or (ch==244 and second>=144) { give 0 }
+        count := 1+(ch>=224)+(ch>=240)
+        loop {
+            when not count { break }
+            when i>=n or byte(s+i)<128 or byte(s+i)>=192 { give 0 }
+            i = i+1
+            count = count-1
+        }
+    }
+}
+wsKey(key) -> {
+    when length(key)!=24 or not same(key+22,"==") { give 0 }
+    rawKey := pool(24)
+    encoded := pool(32)
+    when cryptoCall("EVP_DecodeBlock",rawKey,key,24)!=18 { give 0 }
+    cryptoCall("EVP_EncodeBlock",encoded,rawKey,16)
+    when not same(encoded,key) { give 0 }
+    source := cat(key,"258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+    digest := pool(24)
+    when not cryptoCall("SHA1",source,length(source),digest) { give 0 }
+    cryptoCall("EVP_EncodeBlock",encoded,digest,20)
+    give encoded
+}
+wsSend(state,opcode,p,n) -> {
+    buf := pool(n+10)
+    poke(buf,128+opcode)
+    k := 2
+    when n<126 { poke(buf+1,n) } otherwise {
+        when n<=65535 { poke(buf+1,126) k = 4 } otherwise { poke(buf+1,127) k = 10 }
+        i := k
+        x := n
+        loop {
+            when i==2 { break }
+            i = i-1
+            poke(buf+i,x%256)
+            x = x/256
+        }
+    }
+    moveBytes(buf+k,p,n)
+    give channelWrite(state,buf,k+n)
+}
+wsClose(state,code) -> {
+    p := pool(2)
+    poke(p,code/256)
+    poke(p+1,code%256)
+    give wsSend(state,8,p,2)
+}
+maskByte(x,y) -> {
+    r := 0
+    bit := 1
+    loop {
+        when bit==256 { give r }
+        r = r+bit*((x+y)%2)
+        bit = bit*2
+        x = x/2
+        y = y/2
+    }
+}
+wsFrames(state,route,param) -> {
+    data := pool(1048577)
+    head := pool(16)
+    control := pool(128)
+    used := 0
+    fragmented := 0
+    frames := 0
+    loop {
+        when frames>=1024 { give wsClose(state,1000) }
+        frames = frames+1
+        when not channelRead(state,head,2) { give 0 }
+        final := byte(head)/128
+        op := byte(head)%16
+        n := byte(head+1)%128
+        when byte(head)%128>=16 or byte(head+1)<128 or (op>=8 and (not final or n>125)) { give wsClose(state,1002) }
+        when n>=126 {
+            k := 2
+            when n==127 { k = 8 }
+            when not channelRead(state,head,k) { give 0 }
+            when k==8 and byte(head)>=128 { give wsClose(state,1002) }
+            i := 0
+            n = 0
+            loop {
+                when i==k { break }
+                n = n*256+byte(head+i)
+                i = i+1
+            }
+            when n<126 or (k==8 and n<=65535) { give wsClose(state,1002) }
+        }
+        when n>1048576 or (op<8 and n+used>1048576) { give wsClose(state,1009) }
+        p := data+used
+        when op>=8 { p = control }
+        when not channelRead(state,head,4) or not channelRead(state,p,n) { give 0 }
+        i := 0
+        loop {
+            when i>=n { break }
+            poke(p+i,maskByte(byte(p+i),byte(head+i%4)))
+            i = i+1
+        }
+        when op==8 {
+            when n==1 { give wsClose(state,1002) }
+            when n>=2 {
+                code := byte(p)*256+byte(p+1)
+                when code<1000 or code==1004 or code==1005 or code==1006 or (code>1014 and code<3000) or code>=5000 { give wsClose(state,1002) }
+                when not validUTF(p+2,n-2) { give wsClose(state,1007) }
+            }
+            give wsSend(state,8,p,n)
+        }
+        when op==9 { wsSend(state,10,p,n) next }
+        when op==10 { next }
+        when op>2 or (op==0)!=fragmented { give wsClose(state,1002) }
+        when op==2 { give wsClose(state,1003) }
+        used = used+n
+        fragmented = not final
+        when fragmented { next }
+        poke(data+used,0)
+        when not validUTF(data,used) or length(data)!=used { give wsClose(state,1007) }
+        result := invokeRoute(load(route+24),box(3,data),box(3,param))
+        when not result or load(result)!=3 { give wsClose(state,1011) }
+        reply := val(result)
+        when length(reply)>1048576 { give wsClose(state,1009) }
+        when not wsSend(state,1,reply,length(reply)) { give 0 }
+        used = 0
+    }
+}
+websocket(state,route,param,body) -> {
+    origin := requestHeader(state,"origin")
+    when byte(origin) {
+        scheme := "http://"
+        when load(state+72) { scheme = "https://" }
+        suffix := cat(":",intText(load(state+80)))
+        when not same(origin,cat(scheme,cat("localhost",suffix))) and not same(origin,cat(scheme,cat("127.0.0.1",suffix))) { give webReply(state,403,0) }
+    }
+    key := wsKey(requestHeader(state,"sec-websocket-key"))
+    tokens := splitText(changeCase(requestHeader(state,"connection"),0),",","split")
+    ok := 0
+    i := 0
+    loop {
+        when i>=load(val(tokens)) { break }
+        when same(val(textAPI(listAt(tokens,i),0,0,"trim","33")),"upgrade") { ok = 1 }
+        i = i+1
+    }
+    when not key or not ok or not load(state+104) or byte(body) or not same(changeCase(requestHeader(state,"upgrade"),0),"websocket") or not same(requestHeader(state,"sec-websocket-version"),"13") { give webReply(state,400,0) }
+    response := cat("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ",cat(key,"\r\n\r\n"))
+    store(state+112,1)
+    when not channelWrite(state,response,length(response)) { give 0 }
+    give wsFrames(state,route,param)
+}

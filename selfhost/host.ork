@@ -1,0 +1,22 @@
+// Bootstrap never calls host services. The backend replaces these two
+// stubs in Core programs with the calling convention adapters in abi.ork.
+callForeign(fn,a,b,d,e,f,g) -> { rtFail("R315") }
+invokeRoute(fn,a,b) -> { rtFail("R310") }
+openLibrary(name) -> {
+    when not load(33554688) { rtFail("R315") }
+    handle := callForeign(load(33554688),name,2,0,0,0,0)
+    when not handle { throwText("R315 Driver tidak tersedia") }
+    give handle
+}
+foreignSymbol(lib,name) -> {
+    fn := callForeign(load(33554696),lib,name,0,0,0,0)
+    when not fn { throwText("R315 Simbol driver tidak tersedia") }
+    give fn
+}
+foreign(lib,name,a,b,d,e,f,g) -> {
+    give callForeign(foreignSymbol(lib,name),a,b,d,e,f,g)
+}
+sqliteLibrary() -> {
+    when not load(33554520) { store(33554520,openLibrary("libsqlite3.so.0")) }
+    give load(33554520)
+}

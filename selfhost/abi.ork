@@ -1,0 +1,86 @@
+// ELF64 System V host-library bridge. Only opt-in modules request this
+// header. The compiler, bootstrap and ordinary Core executables stay static.
+segment(p,kind,flags,offset,addr,n,alignment) -> {
+    store(p,kind+4294967296*flags)
+    store(p+8,offset)
+    store(p+16,addr)
+    store(p+24,addr)
+    store(p+32,n)
+    store(p+40,n)
+    store(p+48,alignment)
+}
+dynamicItem(p,tag,x) -> {
+    store(p,tag)
+    store(p+8,x)
+    give p+16
+}
+hostHeader(c) -> {
+    image := load(c+8)
+    size := (here(c)+4095)/4096*4096
+    when size+4096>16777216 { abortBuild(c,"ELF too large") }
+    data := image+size
+    base := 33554432
+    interp := "/lib64/ld-linux-x86-64.so.2"
+    poke(image+56,6)
+    segment(image+64,6,4,64,4194368,336,8)
+    segment(image+120,3,4,416,4194720,length(interp)+1,1)
+    segment(image+176,1,5,0,4194304,size,4096)
+    segment(image+232,1,6,size,base,4096,4096)
+    segment(image+288,2,6,size+512,base+512,192,8)
+    segment(image+344,1685382481,6,0,0,0,16)
+    moveBytes(image+400,"Orku-System-ELF",16)
+    moveBytes(image+416,interp,length(interp)+1)
+    dt := data+512
+    dt = dynamicItem(dt,1,1)
+    dt = dynamicItem(dt,4,base+1024)
+    dt = dynamicItem(dt,5,base+1088)
+    dt = dynamicItem(dt,10,24)
+    dt = dynamicItem(dt,6,base+1152)
+    dt = dynamicItem(dt,11,24)
+    dt = dynamicItem(dt,7,base+1280)
+    dt = dynamicItem(dt,8,48)
+    dt = dynamicItem(dt,9,24)
+    dynamicItem(dt,0,0)
+    patch32(data+1024,1)
+    patch32(data+1028,3)
+    moveBytes(data+1089,"libc.so.6",9)
+    moveBytes(data+1099,"dlopen",6)
+    moveBytes(data+1106,"dlsym",5)
+    patch32(data+1176,11)
+    poke(data+1180,18)
+    patch32(data+1200,18)
+    poke(data+1204,18)
+    store(data+1280,base+256)
+    store(data+1288,4294967302)
+    store(data+1304,base+264)
+    store(data+1312,8589934598)
+    store(c+16,size+4096)
+}
+loadAbiReg(c,rex,reg,off) -> {
+    emit(c,rex) emit(c,139) emit(c,reg) emit(c,off)
+}
+hostBridge(c) -> {
+    symbol(c,c+32,"callForeign",here(c),7)
+    // Preserve the Orku frame. Align rsp before the SysV call.
+    emit(c,85) emit(c,72) emit(c,137) emit(c,229)
+    emit(c,72) emit(c,131) emit(c,228) emit(c,240)
+    // The two longer calls (PQexecParams and mysql_real_connect) pass
+    // a null pointer and zero flags in SysV stack slots 7 and 8.
+    emit(c,106) emit(c,0) emit(c,106) emit(c,0)
+    loadAbiReg(c,72,125,56)
+    loadAbiReg(c,72,117,48)
+    loadAbiReg(c,72,85,40)
+    loadAbiReg(c,72,77,32)
+    loadAbiReg(c,76,69,24)
+    loadAbiReg(c,76,77,16)
+    emit(c,49) emit(c,192)
+    emit(c,255) emit(c,85) emit(c,64)
+    emit(c,201) emit(c,195)
+    // Orku callback (function address, first, second).
+    symbol(c,c+32,"invokeRoute",here(c),3)
+    emit(c,85) emit(c,72) emit(c,137) emit(c,229)
+    emit(c,255) emit(c,117) emit(c,24)
+    emit(c,255) emit(c,117) emit(c,16)
+    emit(c,255) emit(c,85) emit(c,32)
+    emit(c,201) emit(c,195)
+}

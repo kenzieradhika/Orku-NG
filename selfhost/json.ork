@@ -7,6 +7,11 @@ jsonQuote(s,compact) -> {
         ch := byte(s)
         when not ch { poke(q,34) give p }
         s = s+1
+        when ch==192 and byte(s)==128 {
+            q = moveBytes(q,"\\u0000",6)
+            s = s+1
+            next
+        }
         when ch<32 {
             short := 0
             when compact {
@@ -71,8 +76,9 @@ jsonString(cursor) -> {
             p = p+1
             when ch==117 {
                 ch = jsonUnit(p)
-                when ch<=0 or (ch>=56320 and ch<=57343) { give 0 }
+                when ch<0 or (ch>=56320 and ch<=57343) { give 0 }
                 p = p+4
+                when not ch { poke(q,192) poke(q+1,128) q = q+2 next }
                 when ch>=55296 and ch<56320 {
                     when not prefix(p,"\\u") { give 0 }
                     low := jsonUnit(p+2)
@@ -207,6 +213,10 @@ jsonNode(cursor,depth) -> {
 }
 jsonRender(v) -> {
     t := load(v)
+    when t==14 { when not val(v) { give "null" } give jsonRender(val(v)) }
+    when t==15 { give jsonQuote(val(v),1) }
+    when t==6 { t = 12 }
+    when t==7 { t = 11 }
     when t==10 { give "null" }
     when t==13 { give val(v) }
     when t==3 { give jsonQuote(val(v),1) }
@@ -229,6 +239,14 @@ jsonAPI(a,b,d,m,sig) -> {
     checkArgs(a,b,d,sig)
     t := load(a)
     x := val(a)
+    when same(m,"encode") { give box(3,jsonRender(a)) }
+    when same(m,"decode") {
+        cursor := pool(8)
+        store(cursor,x)
+        doc := jsonNode(cursor,0)
+        when not doc or byte(jsonSpace(load(cursor))) { give box(14,0) }
+        give box(14,matchModel(doc,b,1))
+    }
     when same(m,"quote") { give box(3,jsonQuote(x,0)) }
     when same(m,"parse") or same(m,"valid") {
         cursor := pool(8)
@@ -273,4 +291,67 @@ jsonAPI(a,b,d,m,sig) -> {
     }
     when t==byte(sig)-48 { give a }
     give 0
+}
+// Convert parsed data against a record prototype. Missing fields are only
+// accepted for Option, and unknown fields are rejected in strict mode.
+matchModel(doc,model,strict) -> {
+    t := load(model)
+    when t==14 {
+        when not doc or load(doc)==10 { give box(14,0) }
+        expected := load(model+16)
+        when expected and expected!=load(doc) { give 0 }
+        give box(14,doc)
+    }
+    when not doc { give 0 }
+    when t==15 {
+        when load(doc)!=3 or findText(val(doc),"|") { give 0 }
+        variants := load(model+16)
+        when not variants or not findText(variants,cat("|",cat(val(doc),"|"))) { give 0 }
+        give recordName(box(15,val(doc)),variants)
+    }
+    when t==7 {
+        when load(doc)!=11 { give 0 }
+        n := load(val(model))
+        result := recordName(vectorValue(7,n),load(model+16))
+        found := 0
+        i := 0
+        loop {
+            when i>=n { break }
+            key := load(val(model)+8+i*16)
+            v := jsonLookup(doc,key)
+            when v { found = found+1 }
+            converted := matchModel(v,listAt(model,i),strict)
+            when not converted { give 0 }
+            appendValue(result,key,converted)
+            i = i+1
+        }
+        when strict and found!=load(val(doc)) { give 0 }
+        give result
+    }
+    when t==6 {
+        when load(doc)!=12 { give 0 }
+        n := load(val(doc))
+        items := vectorValue(6,n)
+        i := 0
+        loop {
+            when i>=n { give items }
+            item := listAt(doc,i)
+            when load(model+16) and load(item)!=load(model+16) { give 0 }
+            addItem(items,item)
+            i = i+1
+        }
+    }
+    when t==4 and (load(doc)==1 or load(doc)==13) { give jsonAPI(doc,0,0,"asFloat","40") }
+    when t==8 or t==16 or t==32 or (t>=108 and t<=164) {
+        when load(doc)!=1 { give 0 }
+        x := val(doc)
+        when t>=108 {
+            when x<0 or (t!=164 and x>=powTwo(t-100)) { give 0 }
+        } otherwise {
+            when x< -powTwo(t-1) or x>=powTwo(t-1) { give 0 }
+        }
+        give box(t,x)
+    }
+    when t!=load(doc) { give 0 }
+    give doc
 }

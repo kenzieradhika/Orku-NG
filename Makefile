@@ -1,10 +1,10 @@
 # No host compiler, linker or assembler is invoked by the default build.
-COMPILER = selfhost/compiler.ork selfhost/imports.ork selfhost/control.ork selfhost/types.ork selfhost/repl.ork selfhost/project.ork selfhost/devtools.ork selfhost/packages.ork selfhost/core.ork
-RUNTIME = selfhost/runtime.ork selfhost/values.ork selfhost/float.ork selfhost/stdlib.ork selfhost/files.ork selfhost/codecs.ork selfhost/json.ork selfhost/tasks.ork selfhost/session.ork selfhost/http.ork
+COMPILER = selfhost/compiler.ork selfhost/imports.ork selfhost/control.ork selfhost/types.ork selfhost/repl.ork selfhost/project.ork selfhost/devtools.ork selfhost/packages.ork selfhost/abi.ork selfhost/core.ork
+RUNTIME = selfhost/runtime.ork selfhost/values.ork selfhost/float.ork selfhost/stdlib.ork selfhost/files.ork selfhost/codecs.ork selfhost/json.ork selfhost/tasks.ork selfhost/session.ork selfhost/http.ork selfhost/host.ork selfhost/sqlite.ork selfhost/database.ork selfhost/web.ork selfhost/transport.ork
 SEED = bootstrap/linux-x86_64.gz.b64
 SEED_SHA = add93518b180e60aefe79760c23e2cc54447231af69f831d759138aa15fc0fac
 
-.PHONY: all test clean reference
+.PHONY: all test test-live-db vsix clean
 .DELETE_ON_ERROR:
 all: orku
 
@@ -51,10 +51,18 @@ test: orku
 	python3 tests/devtools.py
 	node tests/editor.js
 	python3 tests/lsp.py
+	python3 tests/web.py
+	python3 tests/transport.py
+	ORKU_STANDALONE=1 python3 tests/web.py
+	ORKU_STANDALONE=1 python3 tests/transport.py
+	python3 tests/databases.py
+	./orku test
 
-# Optional alpha.3 oracle for migration tests only.
-reference:
-	$(MAKE) -f bootstrap/reference.mk build/reference
+test-live-db: orku
+	python3 tests/live_databases.py both
+
+vsix:
+	python3 editors/vscode/package.py
 
 clean:
 	rm -f orku build/stage1 build/stage2 build/seed build/compiler.ork build/runtime.ork

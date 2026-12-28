@@ -161,3 +161,11 @@ benchmark(path,runs) -> {
     writeText(2,cat("Peak RSS (KiB) ",cat(intText(load(usage+32)),"\n")))
     give 0
 }
+usage(fd) -> {
+    writeText(fd,"Usage: orku build [file.ork] [-o target] | run [file.ork] [args...] | check [file.ork] | ir file.ork\n")
+    writeText(fd,"       orku new name | init | repl | doctor | explain code | test [directory] | debug file.ork\n")
+    writeText(fd,"       orku fmt [--check|--write] [file.ork|-] | lint [file.ork] | doc file.ork | bench [file.ork] [--runs N]\n")
+    writeText(fd,"       orku add module.ork | install | pack module.ork version --registry dir | list --registry dir\n")
+    writeText(fd,"       orku bootstrap compiler.ork runtime.ork dest | --help | --version\n")
+    give 2
+}

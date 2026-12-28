@@ -26,6 +26,17 @@ enumValue(c,e) -> {
     raw(c,load(entry+16))
     push(c)
     callUser(c,"box",2)
+    push(c)
+    variants := "|"
+    v := load(e+16)
+    loop {
+        when not v { break }
+        variants = cat(variants,cat(load(v+16),"|"))
+        v = load(v+8)
+    }
+    raw(c,variants)
+    push(c)
+    callUser(c,"recordName",2)
     give load(e+24)
 }
 optionCall(c,name,hint) -> {

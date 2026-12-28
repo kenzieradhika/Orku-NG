@@ -1,0 +1,9 @@
+use web
+
+status(body: String, param: String): String -> "Orku siap"
+pesan(teks: String, ruang: String): String -> "{ruang}: {teks}"
+
+web.requireBearer("ORKU_API_TOKEN")
+web.route("GET", "/status", status)
+web.socket("/pesan/:ruang", pesan)
+out web.https(8443, 100, "cert.pem", "key.pem")

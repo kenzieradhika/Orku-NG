@@ -1,0 +1,3 @@
+use mysql
+
+out mysql.query("ORKU_MY", "SELECT ? AS nama, ? AS kota", ["Wedang", "Magelang"])
