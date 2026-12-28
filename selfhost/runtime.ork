@@ -1,0 +1,111 @@
+// Orku System runtime, Linux x86-64. A word holds an integer or an address.
+// All buffers returned by alloc are zero-filled. Caller owns their lifetime.
+exitProcess(status) -> {
+    sys(60, status, 0, 0, 0, 0, 0)
+}
+alloc(size) -> {
+    p := sys(9, 0, size, 3, 34, -1, 0)
+    when p < 0 {
+        exitProcess(1)
+    }
+    give p
+}
+release(p, size) -> {
+    sys(11, p, size, 0, 0, 0, 0)
+}
+length(s) -> {
+    n := 0
+    loop {
+        when byte(s + n) == 0 {
+            give n
+        }
+        n = n + 1
+    }
+}
+same(a, b) -> {
+    loop {
+        when byte(a) != byte(b) {
+            give 0
+        }
+        when byte(a) == 0 {
+            give 1
+        }
+        a = a + 1
+        b = b + 1
+    }
+}
+moveBytes(dest, src, n) -> {
+    i := 0
+    loop {
+        when i >= n {
+            give dest + n
+        }
+        poke(dest + i, byte(src + i))
+        i = i + 1
+    }
+}
+writeBytes(fd, s, size) -> {
+    loop {
+        when size == 0 {
+            give 1
+        }
+        n := sys(1, fd, s, size, 0, 0, 0)
+        when n != -4 {
+            when n <= 0 {
+                give 0
+            }
+            s = s + n
+            size = size - n
+        }
+    }
+}
+writeText(fd, s) -> {
+    give writeBytes(fd, s, length(s))
+}
+digits(fd, n) -> {
+    when n <= -10 {
+        digits(fd, n / 10)
+    }
+    writeBytes(fd, "0123456789" - n % 10, 1)
+}
+writeNumber(fd, n) -> {
+    when n < 0 {
+        writeText(fd, "-")
+        digits(fd, n)
+    } otherwise {
+        digits(fd, -n)
+    }
+}
+lineNumber(n) -> {
+    writeNumber(1, n)
+    writeText(1, "\n")
+}
+lineText(s) -> {
+    writeText(1, s)
+    writeText(1, "\n")
+}
+readSource(path, dest, limit) -> {
+    fd := sys(2, path, 0, 0, 0, 0, 0)
+    when fd < 0 {
+        give -1
+    }
+    total := 0
+    loop {
+        n := sys(0, fd, dest + total, limit - total, 0, 0, 0)
+        when n == 0 {
+            break
+        }
+        when n != -4 {
+            when n < 0 {
+                total = -1
+                break
+            }
+            total = total + n
+        }
+    }
+    sys(3, fd, 0, 0, 0, 0, 0)
+    when total == limit {
+        give -1
+    }
+    give total
+}

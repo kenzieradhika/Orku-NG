@@ -1,0 +1,742 @@
+// Probe a pure integer subtree. Commit only if no trap or typed operation
+// can be erased. A failed probe rewinds the cursor for normal lowering.
+foldTree(c,minRank,level) -> {
+    when kindAt(c)!=2 or level>64 {
+        store(c+216,0)
+        give 0
+    }
+    digitsPtr := take(c)
+    when length(digitsPtr)>9 {
+        store(c+216,0)
+        give 0
+    }
+    x := 0
+    loop {
+        when not byte(digitsPtr) { break }
+        x = x*10+byte(digitsPtr)-48
+        digitsPtr = digitsPtr+1
+    }
+    loop {
+        op := peek(c)
+        rank := precedence(op)+1
+        when rank<6 or rank<minRank or not load(c+216) { break }
+        take(c)
+        y := foldTree(c,rank+1,level+1)
+        when not load(c+216) { give 0 }
+        when same(op,"+") { x = x+y }
+        when same(op,"-") { x = x-y }
+        when same(op,"*") { x = x*y }
+        when same(op,"/") or same(op,"%") {
+            when not y { store(c+216,0) give 0 }
+            when same(op,"/") { x = x/y } otherwise { x = x%y }
+        }
+        when x>999999999 or x< -999999999 { store(c+216,0) }
+    }
+    give x
+}
+trace(c,name,n) -> {
+    when load(c+200) and load(c+208) {
+        rec := reserve(c,32)
+        store(rec,name)
+        store(rec+8,n)
+        store(rec+16,here(c))
+        store(rec+24,load(c+224))
+        store(c+224,rec)
+    }
+}
+showIR(c) -> {
+    a := load(c+224)
+    b := 0
+    loop {
+        when not a { break }
+        n := load(a+24)
+        store(a+24,b)
+        b = a
+        a = n
+    }
+    loop {
+        when not b { break }
+        name := load(b)
+        writeText(1,name)
+        when same(name,"Literal") {
+            writeText(1," imm=")
+            writeNumber(1,load(b+8))
+        }
+        writeText(1," @")
+        lineNumber(load(b+16))
+        b = load(b+24)
+    }
+}
+// Core lowering, using the same native stack ABI as System.
+err(c, code) -> {
+    writeText(2,code)
+    writeText(2,"  ")
+    writeText(2,load(c+56))
+    writeText(2,":")
+    writeNumber(2,load(load(c)+8))
+    writeText(2,":1  Orku Core\n")
+    exitProcess(2)
+}
+push(c) -> { emit(c,80) }
+arg(c,n) -> {
+    immediate(c,n)
+    push(c)
+}
+raw(c,s) -> {
+    j := jump(c)
+    start := here(c)
+    loop {
+        emit(c,byte(s))
+        when byte(s)==0 { break }
+        s = s+1
+    }
+    resolve(c,j,here(c))
+    immediate(c,4194304+start)
+}
+one(c,name) -> {
+    push(c)
+    callUser(c,name,1)
+}
+local(c) -> {
+    size := load(c+48)+8
+    store(c+48,size)
+    localOp(c,137,-size)
+    give -size
+}
+reload(c,p) -> { localOp(c,139,p) }
+emitBox(c,t,x) -> {
+    trace(c,"Literal",x)
+    arg(c,t)
+    arg(c,x)
+    callUser(c,"box",2)
+    give t
+}
+textBox(c,p) -> {
+    arg(c,3)
+    raw(c,p)
+    push(c)
+    callUser(c,"box",2)
+}
+combine(c,op) -> {
+    push(c)
+    raw(c,op)
+    push(c)
+    callUser(c,"opValue",3)
+}
+lookupCore(c,s) -> {
+    e := findSymbol(load(c+24),s)
+    when e==0 { err(c,"E101") }
+    give e
+}
+typeRef(c) -> {
+    when eat(c,"[") {
+        t := typeRef(c)
+        need(c,"]")
+        give 6
+    }
+    s := identifier(c)
+    when same(s,"Int") or same(s,"i64") { give 1 }
+    when same(s,"Bool") { give 2 }
+    when same(s,"String") { give 3 }
+    when same(s,"Float") or same(s,"f64") { give 4 }
+    when same(s,"Duration") { give 5 }
+    when same(s,"u8") { give 108 }
+    when same(s,"u16") { give 116 }
+    when same(s,"u32") { give 132 }
+    when same(s,"u64") { give 164 }
+    when same(s,"i8") { give 8 }
+    when same(s,"i16") { give 16 }
+    when same(s,"i32") { give 32 }
+    when findSymbol(load(c+112),s) { give 7 }
+    err(c,"E200")
+}
+requireType(c,t,u) -> {
+    when t and u and t!=u and not (t>=8 and t!=9 and u==1) and not (u>=8 and u!=9 and t==1) { err(c,"E200") }
+}
+memberCode(c,s) -> {
+    push(c)
+    raw(c,s)
+    push(c)
+    callUser(c,"member",2)
+}
+interpolate(c,s) -> {
+    p := reserve(c,length(s)+2)
+    w := p
+    s = s+1
+    textBox(c,"")
+    loop {
+        ch := byte(s)
+        when ch==34 or (ch==123 and byte(s+1)!=123) {
+            poke(w,0)
+            push(c)
+            textBox(c,p)
+            combine(c,"+")
+            w = p
+            when ch==34 { break }
+            push(c)
+            loop {
+                s = s+1
+                start := s
+                loop {
+                    when not letter(byte(s)) and not isDigit(byte(s)) { break }
+                    s = s+1
+                }
+                k := reserve(c,s-start+1)
+                moveBytes(k,start,s-start)
+                when byte(start-1)==123 {
+                    reload(c,load(lookupCore(c,k)+16))
+                } otherwise {
+                    memberCode(c,k)
+                    one(c,"loadWord")
+                }
+                when byte(s)!=46 { break }
+            }
+            when byte(s)!=125 { err(c,"E001") }
+            one(c,"asText")
+            combine(c,"+")
+        } otherwise {
+            when ch==92 {
+                s = s+1
+                ch = byte(s)
+                when ch==110 { ch = 10 }
+                when ch==114 { ch = 13 }
+                when ch==116 { ch = 9 }
+            } otherwise {
+                when ch==123 or ch==125 { s = s+1 }
+            }
+            poke(w,ch)
+            w = w+1
+        }
+        s = s+1
+    }
+    give 3
+}
+callCore(c,name,n) -> {
+    t := 0
+    target := 0
+    when same(name,"math") or same(name,"file") {
+        need(c,".")
+        method := identifier(c)
+        when same(name,"math") and load(c+160) {
+            t = 1
+            when same(method,"min") { target = "minimum" }
+            when same(method,"max") { target = "maximum" }
+            when same(method,"abs") { target = "absolute" }
+        }
+        when same(name,"file") and load(c+168) and same(method,"read") {
+            target = "fileValue"
+            t = 3
+        }
+    } otherwise {
+        when same(name,"int") { target = "convert" t = 1 }
+        when same(name,"len") { target = "countValue" t = 1 }
+        e := findSymbol(load(c+120),name)
+        when e {
+            target = load(e+16)
+            t = load(e+24)
+        }
+    }
+    when target==0 { err(c,"E101") }
+    when eat(c,"(") {
+        when not eat(c,")") {
+            loop {
+                coreExpr(c,1,0)
+                push(c)
+                n = n+1
+                when eat(c,")") { break }
+                need(c,",")
+            }
+        }
+    }
+    callUser(c,target,n)
+    give t
+}
+collection(c,tag) -> {
+    arg(c,tag)
+    immediate(c,0)
+    fix := load(c+8)+here(c)-8
+    push(c)
+    callUser(c,"vectorValue",2)
+    end := "]"
+    when tag==7 { end = "}" }
+    n := 0
+    loop {
+        when eat(c,end) { break }
+        push(c)
+        when tag==7 {
+            raw(c,identifier(c))
+            push(c)
+            need(c,":")
+        } otherwise {
+            arg(c,0)
+        }
+        store(c+192,load(c+192)+1)
+        coreExpr(c,1,0)
+        store(c+192,load(c+192)-1)
+        push(c)
+        callUser(c,"appendValue",3)
+        n = n+1
+        when tag==6 and not same(peek(c),end) { need(c,",") }
+    }
+    store(fix,n)
+    give tag
+}
+coreAtom(c,hint) -> {
+    kind := kindAt(c)
+    s := take(c)
+    when kind==2 or kind==5 {
+        n := 0
+        loop {
+            when not isDigit(byte(s)) { break }
+            d := byte(s)-48
+            when hint==164 {
+                when n<0 or n>1844674407370955161 or (n==1844674407370955161 and d>5) { err(c,"E201") }
+            } otherwise {
+                when n>922337203685477580 or (n==922337203685477580 and d>7) { err(c,"E201") }
+            }
+            n = n*10+d
+            s = s+1
+        }
+        when kind==5 {
+            when same(s,"s") { n = n*1000 } otherwise {
+                when not same(s,"ms") { err(c,"E001") }
+            }
+            give emitBox(c,5,n)
+        }
+        when hint>=8 and hint!=164 {
+            limit := 1
+            width := hint-1
+            when hint>100 { width = hint-100 }
+            loop {
+                when width<=0 { break }
+                limit = limit*2
+                width = width-1
+            }
+            when n>=limit { err(c,"E201") }
+        }
+        when hint>=8 { give emitBox(c,hint,n) }
+        give emitBox(c,1,n)
+    }
+    when kind==4 {
+        raw(c,s)
+        one(c,"readFloat")
+        give 4
+    }
+    when kind==3 { give interpolate(c,s) }
+    when same(s,"ask") {
+        interpolate(c,take(c))
+        one(c,"inputValue")
+        give 3
+    }
+    when same(s,"(") {
+        t := coreExpr(c,1,hint)
+        need(c,")")
+        give t
+    }
+    when same(s,"[") {
+        when same(peek(c),"]") and hint!=6 and not load(c+192) { err(c,"E202") }
+        give collection(c,6)
+    }
+    when same(s,"not") {
+        requireType(c,2,coreExpr(c,8,2))
+        one(c,"negBool")
+        give 2
+    }
+    when same(s,"-") {
+        when same(peek(c),"9223372036854775808") {
+            take(c)
+            give emitBox(c,1,-9223372036854775808)
+        }
+        t := coreExpr(c,8,hint)
+        one(c,"negate")
+        give t
+    }
+    when same(s,"true") or same(s,"false") { give emitBox(c,2,same(s,"true")) }
+    when findSymbol(load(c+112),s) {
+        need(c,"{")
+        give collection(c,7)
+    }
+    when same(peek(c),"(") or same(s,"math") or same(s,"file") { give callCore(c,s,0) }
+    entry := lookupCore(c,s)
+    reload(c,load(entry+16))
+    give load(entry+24)%1000
+}
+subscript(c) -> {
+    when eat(c,".") {
+        memberCode(c,identifier(c))
+    } otherwise {
+        need(c,"[")
+        push(c)
+        coreExpr(c,1,1)
+        push(c)
+        callUser(c,"element",2)
+        need(c,"]")
+    }
+}
+coreExpr(c,minRank,hint) -> {
+    deeper(c)
+    store(c+184,load(load(c)+8))
+    t := 0
+    saved := load(c)
+    store(c+216,0)
+    when kindAt(c)==2 and (hint==0 or hint==1) {
+        store(c+216,1)
+        x := foldTree(c,minRank,0)
+        when load(c+216) {
+            t = emitBox(c,1,x)
+        } otherwise { store(c,saved) }
+    }
+    when not load(c+216) { t = coreAtom(c,hint) }
+    loop {
+        when same(peek(c),"[") or same(peek(c),".") {
+            subscript(c)
+            one(c,"loadWord")
+            t = 0
+            next
+        }
+        op := peek(c)
+        rank := precedence(op)
+        when rank and load(load(c)+8)>load(c+184) { break }
+        when rank { rank = rank+1 }
+        when same(op,"..") { rank = 5 }
+        when same(op,"|>") { rank = 1 }
+        when rank<minRank { break }
+        take(c)
+        when rank==1 {
+            when eat(c,"out") {
+                one(c,"printValue")
+                break
+            }
+            push(c)
+            t = callCore(c,identifier(c),1)
+            next
+        }
+        when rank==2 or rank==3 {
+            one(c,"truth")
+            code := 132
+            when rank==2 { code = 133 }
+            skip := conditional(c,code)
+            wasConst := load(c+152)
+            store(c+152,0)
+            coreExpr(c,rank+1,2)
+            store(c+152,wasConst)
+            one(c,"truth")
+            resolve(c,skip,here(c))
+            one(c,"asBool")
+            t = 2
+            next
+        }
+        push(c)
+        when load(c+152) and same(op,"/") and same(peek(c),"0") { err(c,"E204") }
+        right := coreExpr(c,rank+1,t)
+        requireType(c,t,right)
+        combine(c,op)
+        when rank<=5 { t = 2 }
+        when same(op,"..") { t = 9 }
+    }
+    shallower(c)
+    give t
+}
+coreBody(c) -> {
+    deeper(c)
+    head := load(c+24)
+    need(c,"{")
+    returns := 0
+    loop {
+        when eat(c,"}") { break }
+        when coreStmt(c) { returns = 1 }
+    }
+    store(c+24,head)
+    shallower(c)
+    give returns
+}
+action(c) -> {
+    when same(peek(c),"{") { give coreBody(c) }
+    give coreStmt(c)
+}
+selectValue(c) -> {
+    coreExpr(c,1,0)
+    subject := local(c)
+    need(c,"{")
+    links := 0
+    closed := 1
+    loop {
+        when eat(c,"_") { break }
+        when same(peek(c),"}") { err(c,"E010") }
+        op := "=="
+        when precedence(peek(c))>=3 and precedence(peek(c))<=4 { op = take(c) }
+        reload(c,subject)
+        push(c)
+        coreExpr(c,1,0)
+        combine(c,op)
+        one(c,"truth")
+        skip := conditional(c,132)
+        need(c,"=>")
+        when not action(c) { closed = 0 }
+        link := reserve(c,16)
+        store(link,jump(c))
+        store(link+8,links)
+        links = link
+        resolve(c,skip,here(c))
+    }
+    need(c,"=>")
+    when not action(c) { closed = 0 }
+    need(c,"}")
+    loop {
+        when links==0 { break }
+        resolve(c,load(links),here(c))
+        links = load(links+8)
+    }
+    give closed
+}
+iterate(c,mode) -> {
+    prev := load(c+72)
+    scope := load(c+24)
+    state := reserve(c,16)
+    store(c+72,state)
+    when mode {
+        push(c)
+        arg(c,mode==1)
+        callUser(c,"newIter",2)
+        it := local(c)
+        store(state,here(c))
+        reload(c,it)
+        one(c,"advanceIter")
+        link := reserve(c,16)
+        store(link,conditional(c,132))
+        store(state+8,link)
+        when mode==2 {
+            name := identifier(c)
+            symbol(c,c+24,name,local(c),1000)
+        }
+    } otherwise { store(state,here(c)) }
+    coreBody(c)
+    resolve(c,jump(c),load(state))
+    link := load(state+8)
+    loop {
+        when not link { break }
+        resolve(c,load(link),here(c))
+        link = load(link+8)
+    }
+    store(c+24,scope)
+    store(c+72,prev)
+}
+setCore(c) -> {
+    name := identifier(c)
+    decl := 1
+    constant := 0
+    t := 0
+    entry := 0
+    addr := 0
+    when eat(c,":") { t = typeRef(c) }
+    when eat(c,"::") { constant = 1 } otherwise {
+        when not eat(c,":=") {
+            decl = 0
+            entry = lookupCore(c,name)
+            t = load(entry+24)
+            when t>=1000 { err(c,"E103") }
+            reload(c,load(entry+16))
+            loop {
+                when not same(peek(c),"[") and not same(peek(c),".") { break }
+                subscript(c)
+                addr = local(c)
+                one(c,"loadWord")
+                t = 0
+            }
+            need(c,"=")
+        }
+    }
+    store(c+152,constant)
+    actual := coreExpr(c,1,t)
+    store(c+152,0)
+    requireType(c,t,actual)
+    when t==0 { t = actual }
+    skip := conditional(c,133)
+    when eat(c,"else") {
+        when not coreBody(c) { err(c,"E203") }
+    } otherwise {
+        raw(c,"R306")
+        one(c,"rtFail")
+    }
+    resolve(c,skip,here(c))
+    one(c,"duplicate")
+    when decl {
+        when findSymbol(load(c+24),name) { err(c,"E102") }
+        symbol(c,c+24,name,local(c),t+1000*constant)
+    } otherwise {
+        when addr {
+            push(c)
+            reload(c,addr)
+            push(c)
+            callUser(c,"storeValue",2)
+        } otherwise { localOp(c,137,load(entry+16)) }
+    }
+}
+coreStmt(c) -> {
+    statementRow := load(load(c)+8)
+    closed := lowerStmt(c,statementRow)
+    when byte(peek(c)) and not same(peek(c),"}") and load(load(c)+8)==statementRow {
+        err(c,"E010")
+    }
+    give closed
+}
+lowerStmt(c,statementRow) -> {
+    arg(c,load(load(c)+8))
+    arg(c,33554456)
+    callUser(c,"storeValue",2)
+    when eat(c,"together") { err(c,"E020") }
+    when eat(c,"out") {
+        ty := coreExpr(c,1,0)
+        when ty==6 or ty==7 or ty==9 { err(c,"E200") }
+        one(c,"printValue")
+        give 0
+    }
+    when eat(c,"give") {
+        when not load(c+136) { err(c,"E104") }
+        t := coreExpr(c,1,load(c+128))
+        requireType(c,load(c+128),t)
+        emit(c,201)
+        emit(c,195)
+        give 1
+    }
+    when eat(c,"stop") {
+        when same(peek(c),"") or same(peek(c),"}") or load(load(c)+8)>statementRow {
+            emitBox(c,1,0)
+        } otherwise { requireType(c,1,coreExpr(c,1,1)) }
+        one(c,"stopValue")
+        give 1
+    }
+    when eat(c,"wait") {
+        coreExpr(c,1,5)
+        one(c,"waitValue")
+        give 0
+    }
+    when eat(c,"when") {
+        dead := same(peek(c),"false") and same(load(load(load(c)+16)),"{") and not load(c+72)
+        offset := here(c)
+        calls := load(c+40)
+        traces := load(c+224)
+        t := coreExpr(c,1,2)
+        requireType(c,2,t)
+        one(c,"truth")
+        no := conditional(c,132)
+        yes := coreBody(c)
+        when dead {
+            store(c+16,offset)
+            store(c+40,calls)
+            store(c+224,traces)
+            when eat(c,"otherwise") { give coreBody(c) }
+            give 0
+        }
+        done := jump(c)
+        resolve(c,no,here(c))
+        alt := 0
+        when eat(c,"otherwise") { alt = coreBody(c) }
+        resolve(c,done,here(c))
+        give yes and alt
+    }
+    when eat(c,"check") { give selectValue(c) }
+    when eat(c,"loop") { iterate(c,0) give 0 }
+    when same(peek(c),"break") or same(peek(c),"next") {
+        when not load(c+72) { err(c,"E104") }
+        statement(c)
+        give 0
+    }
+    when kindAt(c)==1 {
+        after := load(load(load(c)+16))
+        when same(after,":=") or same(after,"::") or same(after,":") or same(after,"=") or same(after,"[") or same(after,".") {
+            setCore(c)
+            give 0
+        }
+    }
+    coreExpr(c,1,0)
+    when eat(c,"times") { iterate(c,1) } otherwise {
+        when eat(c,"each") { iterate(c,2) }
+    }
+    give 0
+}
+coreFunction(c) -> {
+    name := identifier(c)
+    fnName := reserve(c,length(name)+3)
+    poke(fnName,95)
+    poke(fnName+1,95)
+    moveBytes(fnName+2,name,length(name))
+    count := 0
+    start := here(c)
+    fix := functionStart(c)
+    need(c,"(")
+    when not eat(c,")") {
+        loop {
+            key := identifier(c)
+            t := 0
+            when eat(c,":") { t = typeRef(c) }
+            symbol(c,c+24,key,0,t+1000)
+            count = count+1
+            when eat(c,")") { break }
+            need(c,",")
+        }
+    }
+    item := load(c+24)
+    offset := 16
+    loop {
+        when not item { break }
+        store(item+16,offset)
+        offset = offset+8
+        item = load(item+8)
+    }
+    result := 0
+    when eat(c,":") { result = typeRef(c) }
+    store(c+128,result)
+    store(c+136,1)
+    symbol(c,c+32,fnName,start,count)
+    symbol(c,c+120,name,fnName,result)
+    need(c,"->")
+    when same(peek(c),"{") {
+        done := coreBody(c)
+        when result and not done { err(c,"E203") }
+    } otherwise {
+        t := coreExpr(c,1,result)
+        requireType(c,result,t)
+        emit(c,201)
+        emit(c,195)
+    }
+    functionEnd(c,fix)
+    store(c+136,0)
+}
+coreDefs(c) -> {
+    loop {
+        when eat(c,"use") {
+            mod := identifier(c)
+            when same(mod,"math") { store(c+160,1) } otherwise {
+                when not same(mod,"file") { err(c,"E101") }
+                store(c+168,1)
+            }
+            next
+        }
+        when eat(c,"type") {
+            name := identifier(c)
+            need(c,"{")
+            loop {
+                when eat(c,"}") { break }
+                identifier(c)
+                when same(peek(c),name) or (same(peek(c),"[") and same(load(load(load(c)+16)),name)) { err(c,"E202") }
+                typeRef(c)
+            }
+            symbol(c,c+112,name,0,0)
+            next
+        }
+        when not isFunction(c) { break }
+        coreFunction(c)
+    }
+}
+coreRoot(c) -> {
+    raw(c,load(c+56))
+    push(c)
+    arg(c,33554448)
+    callUser(c,"storeValue",2)
+    loop {
+        when not byte(peek(c)) { break }
+        coreStmt(c)
+    }
+}
+exitProcess(main(stack()))
