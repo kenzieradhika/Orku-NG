@@ -41,6 +41,30 @@ make
 
 Perintah `check` tidak menjalankan efek program. Saat pemeriksaan sukses, terminal tetap kosong dan status keluar 0. Perintah `run` menjalankan pemeriksaan yang sama sebelum eksekusi. Untuk mencoba kasir tanpa input interaktif, jalankan `printf '4\n' | ./orku run examples/kasir.ork`.
 
+## Terminal interaktif
+
+Jalankan `./orku repl` untuk mencoba kode tanpa membuat berkas. Contoh sesi berikut menampilkan prompt terminal dan hasilnya.
+
+```text
+orku> harga :: 5000
+orku> jumlah := 4
+orku> subtotal(a, b) -> a * b
+orku> subtotal(harga, jumlah)
+20000
+orku> 2 times {
+... jumlah = jumlah + 1
+... }
+orku> jumlah
+6
+orku> :quit
+```
+
+Ekspresi langsung menampilkan hasil, termasuk list, record, dan rentang. Gunakan `:vars` untuk melihat nama, tipe, dan nilai, `:cancel` untuk membatalkan masukan yang belum selesai, `:reset` untuk mengosongkan sesi, dan `:help` untuk bantuan. Ctrl+D pada baris kosong mengakhiri sesi. Prompt disembunyikan saat menerima masukan dari pipe.
+
+Satu masukan selesai ketika semua kurung sudah tertutup dan baris tidak memerlukan lanjutan. Tulis `} otherwise {` pada baris yang sama. Impor dan definisi boleh ditambahkan selama sesi. Fungsi generik diperiksa saat dipanggil dengan tipe konkret. Aturan berkas `.ork` tetap berlaku di luar REPL.
+
+Jika terjadi kesalahan, nilai sebelumnya tetap tersedia. Output yang sudah tercetak dan input yang sudah dibaca tidak bisa dibatalkan. Perintah `stop` mengakhiri sesi dengan status program. Sesi hanya tersimpan di memori.
+
 ## Kompilasi native
 
 Dari root repositori setelah menjalankan `make`, coba perintah berikut.

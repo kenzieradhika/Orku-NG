@@ -428,7 +428,7 @@ struct Engine {
         }
         active.erase(name);
     }
-    void check(const Node& root){
+    void check(const Node& root,bool allowUnusedGeneric=false){
         set<string> names={"len","int","i64","f64"};
         int phase=0;
         for(auto& a:root.kids){
@@ -460,7 +460,7 @@ struct Engine {
             }
             if(typed) invoke(*f,args);
         }
-        for(auto& [name,f]:functions) if(!called.count(name)) fail(f->t,"E202","Tipe parameter belum diketahui");
+        for(auto& [name,f]:functions) if(!allowUnusedGeneric&&!called.count(name)) fail(f->t,"E202","Tipe parameter belum diketahui");
     }
     int run(const Node& root){
         checking=false;

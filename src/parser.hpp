@@ -115,6 +115,7 @@ struct Depth {
 struct Parser {
     vector<Token> tokens;
     size_t pos=0;
+    bool interactive=false;
     int depth=0;
     Token peek(size_t k=0) const {return tokens[min(pos+k,tokens.size()-1)];}
     Token take(){auto t=peek();if(t.s.empty()) fail(t,"E010","Akhir berkas tidak terduga");++pos;return t;}
@@ -262,6 +263,7 @@ struct Parser {
             if(eat("each")){auto id=name();return Node("each",id,{x,block()});}
             if(eat("times")) return Node("times",t,{x,block()});
             if(!eat("=")){
+                if(root&&interactive&&x.op!="out") return Node("echo",t,{x});
                 if(x.op!="out"&&x.op!="call") fail(t,"E010","Pernyataan tidak sah");
                 return x;
             }
