@@ -1,6 +1,6 @@
 # Orku NG
 
-**0.1.0-alpha.9-dev** · Implementasi awal Orku Core untuk Linux
+**0.1.0-beta.1-dev** · Orku Core dan compiler self-hosting untuk Node.js
 
 Orku membaca program `.ork` tanpa PHP. Tulis skrip langsung di tingkat berkas, beri anotasi tipe saat diperlukan, dan periksa program sebelum menjalankannya.
 
@@ -20,6 +20,18 @@ out "Total Rp{total}"
 Gratis ongkir
 Total Rp20000
 ```
+
+## Beta.1 · Compiler dalam Orku
+
+Lexer, parser, pemuat modul, pemeriksa tipe dan pembangkit JavaScript berada di [bootstrap/compiler](bootstrap/compiler). Di Linux x86-64, gunakan toolchain CLI utama, Python 3 dan Node.js untuk bootstrap awal.
+
+```sh
+make selfhost
+node tools/orku-selfhost.cjs run examples/order.ork
+node tools/orku-selfhost.cjs check bootstrap/compiler/compiler.ork
+```
+
+Setelah bootstrap, perintah di atas memakai compiler hasil kompilasi Orku dan runtime Node.js. Lihat [bukti tiga generasi dan batas target](docs/SelfHosting.md). Backend ELF dan Wasm di CLI utama masih memakai C++20.
 
 ## Fitur pengembangan
 
@@ -45,7 +57,7 @@ Untuk mencoba tugas paralel dan penanganan error di program mandiri, jalankan `.
 
 Target saat ini Linux x86-64. Jika sudah memiliki executable `orku`, langsung jalankan `./orku build main.ork`. CLI statis memuat backend dan runtime. Perintah build program tidak memerlukan g++, assembler, linker, PHP, Python, atau instalasi pustaka tambahan.
 
-Untuk membangun ulang **compiler itu sendiri** dari source, siapkan GNU Make, GNU binutils, g++ dengan C++20 dan pustaka statis libstdc++ serta glibc. Pengujian lokal memakai GCC 14.2. Di Debian, paket `build-essential` menyediakan toolchain. Python 3 dipakai untuk pengujian. Orku masih memakai C++ sebagai bahasa bootstrap dan belum self-hosting.
+Untuk membangun ulang **compiler itu sendiri** dari source, siapkan GNU Make, GNU binutils, g++ dengan C++20 dan pustaka statis libstdc++ serta glibc. Pengujian lokal memakai GCC 14.2. Di Debian, paket `build-essential` menyediakan toolchain. Python 3 dipakai untuk pengujian. Tahap awal self-hosting memakai compiler ini untuk membuat executable pertama dari sumber Orku.
 
 ```sh
 git clone https://github.com/kenzieradhika/Orku-NG.git
@@ -132,7 +144,7 @@ Contoh `out 2 + 3 * 4` dilipat menjadi literal 14 dan operasi Print. Uji `out 1 
 
 ### Batas implementasi
 
-Emitter menautkan blok kode runtime Orku yang dibangun sekali saat bootstrap. Runtime ditulis dalam subset C++ freestanding tanpa pustaka standar, memakai instruksi syscall x86-64. Compiler CLI sendiri masih mengandung pustaka statis bootstrap. Repositori belum memiliki compiler yang ditulis seluruhnya dalam Orku. Alokasi mmap per blok, pemakaian slot sementara sampai akhir fungsi, dan representasi nilai berlabel masih perlu optimasi untuk beban besar.
+Emitter menautkan blok kode runtime Orku yang dibangun sekali saat bootstrap. Runtime ditulis dalam subset C++ freestanding tanpa pustaka standar, memakai instruksi syscall x86-64. Compiler CLI sendiri masih mengandung pustaka statis bootstrap. Compiler Core dalam Orku memakai backend JavaScript terpisah. Alokasi mmap per blok, pemakaian slot sementara sampai akhir fungsi, dan representasi nilai berlabel masih perlu optimasi untuk beban besar.
 
 Target teruji Linux x86-64. Belum ada cross-compilation, REPL, konkurensi, modul pihak ketiga, atau backend GPU. Berkas Loom lama menggunakan ekstensi sama dan tidak kompatibel dengan bahasa baru.
 

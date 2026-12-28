@@ -1,6 +1,41 @@
-# Jalur menuju Beta.1
+# Beta.1 · Compiler Orku dalam Orku
 
-Compiler utama dibangun dari C++20. Seed lama menerjemahkan subset kecil dan memakai seed.hpp. Pekerjaan compiler Core dalam Orku ditempatkan terpisah di bootstrap/compiler.
+Compiler Core dalam bootstrap/compiler menghasilkan CommonJS. Seluruh tahapan penerjemahan ada di berkas .ork. Node.js menjalankan program hasil kompilasi bersama runtime/orku-runtime.cjs yang menyediakan operasi nilai, I/O dan pustaka dasar. CLI C++20 tetap menyediakan tahap awal untuk membangun dari checkout bersih, serta backend ELF dan Wasm. Seed lama terpisah dari jalur ini.
+
+## Mencoba compiler
+
+Jalankan dari root repo di Linux x86-64 dengan dependensi build CLI utama, Python 3 dan Node.js. Pengujian lokal menggunakan Node.js 24.24.0.
+
+```sh
+make selfhost
+node tools/orku-selfhost.cjs check examples/order.ork
+node tools/orku-selfhost.cjs run examples/order.ork
+printf '4\n' | node tools/orku-selfhost.cjs run examples/kasir.ork
+```
+
+Perintah check memeriksa sumber dan memastikan target didukung tanpa menjalankan program. Perintah run meneruskan stdin ke program. Perintah build mencetak CommonJS ke stdout. Saat menyimpan keluaran, tempatkan orku-runtime.cjs di sebelahnya.
+
+```sh
+node tools/orku-selfhost.cjs build examples/order.ork > build/selfhost/order.cjs
+node build/selfhost/order.cjs
+node tools/orku-selfhost.cjs build bootstrap/compiler/compiler.ork > build/selfhost/rebuilt.cjs
+cmp build/selfhost/orku.cjs build/selfhost/rebuilt.cjs
+```
+
+Antarmuka inti juga bisa digunakan tanpa adaptor CLI. Berikan satu baris nama berkas lewat stdin ke `node build/selfhost/orku.cjs`. Compiler menulis kode CommonJS saat sukses atau kode kesalahan saat gagal. Adaptor CLI mengalihkan diagnostik ke stderr.
+
+## Verifikasi bootstrap
+
+1. CLI utama membangun compiler.ork menjadi executable ELF tahap 0. Executable itu membaca sumber Orku compiler dan menghasilkan stage1.cjs.
+2. Tes menghapus executable tahap 0. Node.js menjalankan stage1.cjs untuk menghasilkan stage2.cjs, lalu stage2.cjs untuk menghasilkan stage3.cjs. PATH kosong dan direktori sementara hanya memuat sumber Orku, runtime serta hasil bootstrap. Pengujian membandingkan ketiga keluaran byte demi byte.
+3. Tes mengubah spasi pada header di salinan emit.ork dan memastikan compiler hasil perubahan berbeda. Setelah sumber dipulihkan, bootstrap berikutnya harus kembali identik.
+4. Compiler generasi ketiga memeriksa 44 kasus spesifikasi dan 20 regresi. Tes menghapus sumber sebelum menjalankan program hasil kompilasi, lalu membandingkan stdout, stderr dan kode keluar dengan ekspektasi.
+
+Tiga generasi pada pengujian lokal menghasilkan 78.247 byte per berkas dengan SHA-256 `3848f7e94683767570bbb7bcb7f65db4cf571dfb972f3394da424ed47fceb0aa`. Dari 44 kasus Core, 32 berjalan dan 12 ditolak sesuai diagnostik. Dari 20 regresi, 15 berjalan dan 5 ditolak sesuai diagnostik. Enam tes tambahan mencakup impor, contoh order, escaping, penugasan integer terbatas, salinan bertingkat dan penolakan fitur yang belum tersedia. Hash ini khusus revisi sumber yang diuji. Perubahan compiler dapat mengubah hash.
+
+## Batas target JavaScript
+
+Backend ini belum mencakup wait, together, modul HTTP dan database, atau json.encode dan json.decode bertipe. Pemeriksaan statis belum lengkap untuk beberapa kombinasi generik dan konstanta. Integer berukuran khusus memakai pemeriksaan saat deklarasi dan operasi dasar, tetapi propagasi tipe pada argumen fungsi dan elemen struktur belum lengkap. Penanganan try/catch belum memulihkan perubahan variabel di blok yang gagal seperti pada interpreter. Diagnostik belum menyertakan lokasi sumber. Program memiliki akses berkas sesuai izin proses Node.js. Gunakan sumber tepercaya.
 
 ## Lexer dalam Orku
 
@@ -53,7 +88,3 @@ python3 tests/selfhost_types.py
 `types.ork` memeriksa deklarasi, cakupan variabel, target penugasan, tipe primitif, list, record, enum, Option, spesialisasi fungsi, syarat cabang, kelengkapan pola enum, dan jalur pengembalian fungsi. Modul standar yang diperiksa saat ini adalah file, string, math, time dan json. Penghitungan konstanta saat pemeriksaan masih terbatas pada ekspresi integer dan boolean. Pemeriksa belum menyamai semua diagnostik C++, terutama untuk konstanta non-integer, inferensi fungsi tanpa anotasi dan pelaporan lokasi kesalahan.
 
 Pengujian awal di Linux x86-64 membandingkan status dan kode diagnostik dengan CLI utama untuk 109 masukan, termasuk 44 kasus Core, 20 regresi dan program dengan impor bertingkat. Tes juga memeriksa bahwa file.create di sumber tidak dijalankan. Dalam tes terpisah, checker dengan PATH kosong menerima sumber checker sendiri yang terdiri dari beberapa modul. Tes ini belum membangun ulang executable.
-
-## Kriteria selesai
-
-Compiler C++20 masih membangun lexer, parser dan pemeriksa tipe. Tahap berikutnya adalah pembangkitan kode dalam Orku. Untuk menyatakan Beta.1, compiler hasil bootstrap harus mampu membangun ulang compiler yang sama secara konsisten tanpa memanggil frontend C++ Orku. Hasilnya juga harus diuji terhadap program Core yang valid dan program yang harus ditolak. Membaca struktur sumber sendiri atau mengulang tes Seed saja belum memenuhi kriteria tersebut.

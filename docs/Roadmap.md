@@ -2,7 +2,7 @@
 
 ## Status pengembangan
 
-Compiler utama masih menggunakan C++20. Backend ELF langsung tersedia di Linux x86-64. Seed baru dapat menerjemahkan subsetnya sendiri melalui C++20. Status pengembangan dan versi rilis dicatat terpisah.
+Compiler utama masih menggunakan C++20. Backend ELF langsung tersedia di Linux x86-64. Compiler Core dalam Orku dapat membangun dirinya sendiri dengan target CommonJS. Status pengembangan dan versi rilis dicatat terpisah.
 
 | Tahap | Bukti yang tersedia | Pekerjaan yang tersisa |
 |---|---|---|
@@ -13,7 +13,7 @@ Compiler utama masih menggunakan C++20. Backend ELF langsung tersedia di Linux x
 | alpha.9.1 | Linux x86-64 dan [44 kasus Core WebAssembly di Node.js](WebAssembly.md) | Perluas runtime Wasm dan tes browser |
 | alpha.9.2 | [CLI portabel](Portable.md) lulus di Linux x86-64, Linux ARM64 dan Windows x64 | Backend native untuk aplikasi ARM64 dan Windows |
 | alpha.9.3 | [macOS Intel, Apple Silicon dan Android x86-64](Portable.md) lulus, build Android ARM64 berhasil | Eksekusi perangkat Android ARM64 |
-| beta.1 | [Lexer, parser, impor lokal dan pemeriksa tipe dalam Orku](SelfHosting.md), Seed lama mencapai hasil yang sama selama tiga generasi | Pembangkitan kode, bootstrap compiler Core dan tes kompatibilitas |
+| beta.1 | [Compiler Core dalam Orku](SelfHosting.md), tiga generasi identik, 44 kasus spesifikasi dan 20 regresi lulus | Paritas fitur lanjutan dan diagnostik, optimasi memori |
 | beta lanjutan | Belum terverifikasi | Perluas bootstrap ke runtime dan pengelola paket |
 | 1.0 | Draf Core dan pengujian otomatis | Bekukan spesifikasi dan ABI, verifikasi kompatibilitas, audit stabilitas, ukur performa dan memori, uji instalasi bersih dan artefak distribusi |
 
@@ -41,6 +41,8 @@ Keduanya mencetak nama produk, status pembayaran, total 20000, lalu total 17500 
 - REPL dapat menampilkan nilai Option. Di program biasa, gunakan present atau valueOr sebelum mencetak.
 
 ## Verifikasi
+
+`make selfhost` membangun compiler Beta.1, memeriksa reproduksibilitas dan menjalankan tes dengan Node.js.
 
 `make test test-editor` menguji Core, regresi, ELF, backend, REPL, toolkit, sistem tipe, Seed dan logika ekstensi. `tests/core_types.py` membandingkan interpreter dengan ELF, menguji kesalahan statis, dan memeriksa status sesi setelah masukan salah. `tests/backend.py` menjalankan regresi alokasi dengan batas ruang alamat 8 MiB.
 

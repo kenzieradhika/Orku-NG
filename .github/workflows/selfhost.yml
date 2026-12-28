@@ -1,0 +1,37 @@
+name: Self-host Core
+on:
+  pull_request:
+    paths:
+      - 'bootstrap/compiler/**'
+      - 'src/**'
+      - 'tests/selfhost*.py'
+      - 'tests/Orku-cases-v0.1.json'
+      - 'tests/regression.py'
+      - 'runtime/orku-runtime.cjs'
+      - 'tools/orku-selfhost.cjs'
+      - 'Makefile'
+      - '.github/workflows/selfhost.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and compare three compiler generations
+        run: |
+          node --version
+          make selfhost
+      - name: Verify standalone compiler and interactive program
+        run: |
+          node tools/orku-selfhost.cjs build bootstrap/compiler/compiler.ork > build/rebuilt.cjs
+          cmp build/selfhost/orku.cjs build/rebuilt.cjs
+          printf '4\n' | node tools/orku-selfhost.cjs run examples/kasir.ork > build/actual
+          printf 'Jumlah buku? Gratis ongkir\nTotal Rp20000\n' > build/expected
+          cmp build/expected build/actual

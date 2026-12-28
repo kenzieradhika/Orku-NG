@@ -1,0 +1,7 @@
+use "modules.ork"
+use "emit.ork"
+
+entryPath := ask ""
+program := loadProgram(entryPath)
+checked := checkTree(program)
+out generate(checked)

@@ -2,7 +2,7 @@ CXX ?= g++
 OPENSSL_LIBS ?= $(shell pkg-config --static --libs openssl)
 CXXFLAGS ?= -O2 -Wall -Wextra
 HEADERS = src/decimal.hpp src/wasm.hpp src/remote_db.hpp src/transport.hpp src/websocket.hpp src/web.hpp src/sqlite.hpp src/json.hpp src/devtools.hpp src/http.hpp src/project.hpp src/corelib.hpp src/library.hpp src/repl.hpp src/parser.hpp src/engine.hpp src/value.hpp src/native_api.hpp src/ir.hpp src/optimizer.hpp
-.PHONY: test portable test-portable test-wasm test-live-db test-editor vsix clean
+.PHONY: selfhost test portable test-portable test-wasm test-live-db test-editor vsix clean
 orku: src/main.cpp src/codegen.hpp src/build.hpp $(HEADERS) build/resources.o
 	$(CXX) $(CXXFLAGS) -std=c++20 -pthread -static src/main.cpp build/resources.o -Wl,-z,noexecstack $(OPENSSL_LIBS) -o $@
 build/runtime.o: src/native_runtime.cpp src/native_api.hpp src/decimal.hpp src/corelib.hpp
@@ -19,6 +19,8 @@ build/orku-portable: src/main.cpp src/build.hpp $(HEADERS)
 	$(CXX) $(CXXFLAGS) -std=c++20 -pthread -DORKU_PORTABLE src/main.cpp -o $@
 test-portable: portable
 	python3 tests/portable.py build/orku-portable
+selfhost: orku
+	python3 tests/selfhost.py build/selfhost
 test: orku
 	python3 tests/run.py
 	python3 tests/regression.py
@@ -48,4 +50,4 @@ test-editor: orku
 vsix:
 	python3 editors/vscode/package.py
 clean:
-	rm -f orku build/orku-portable build/driver_contract build/orku-ng.vsix build/runtime.o build/resources.o build/runtime.bin
+	rm -f orku build/selfhost/orku.cjs build/selfhost/orku-runtime.cjs build/orku-portable build/driver_contract build/orku-ng.vsix build/runtime.o build/resources.o build/runtime.bin

@@ -1,0 +1,262 @@
+use "types.ork"
+use string
+use json
+
+// Only checked Orku identifiers use the v_ prefix. Text is always quoted.
+emitString(text: String): String -> {
+    buffer := ""
+    output := ""
+    i := 1
+    loop {
+        when i >= len(text) - 1 { break }
+        ch := string.at(text, i)
+        i = i + 1
+        when ch == "\\" {
+            c := string.at(text, i)
+            i = i + 1
+            check c {
+                "n" => buffer = buffer + "\n"
+                "r" => buffer = buffer + "\r"
+                "t" => buffer = buffer + "\t"
+                _ => buffer = buffer + c
+            }
+            next
+        }
+        when ch == "{{" or ch == "}}" {
+            when string.at(text, i) == ch {
+                buffer = buffer + ch
+                i = i + 1
+                next
+            }
+            when ch != "{{" { diagnose("E001") }
+            output = output + json.quote(buffer) + "+$.show(v_"
+            buffer = ""
+            loop {
+                c := string.at(text, i)
+                i = i + 1
+                when c == "}}" { break }
+                when not letter(c) and not digitChar(c) and c != "." { diagnose("E001") }
+                output = output + c
+            }
+            output = output + ")+"
+            next
+        }
+        buffer = buffer + ch
+    }
+    give "(" + output + json.quote(buffer) + ")"
+}
+
+emitLiteral(text: String): String -> {
+    when string.at(text, 0) == "\"" { give emitString(text) }
+    when text == "true" or text == "false" { give text }
+    when string.contains(text, ".") { give "Number(" + json.quote(text) + ")" }
+    when string.contains(text, "s") {
+        factor := "1000n"
+        end := len(text) - 1
+        when string.contains(text, "ms") {
+            factor = "1n"
+            end = end - 1
+        }
+        give "$.duration(BigInt(" + json.quote(sliceText(text, 0, end)) + ")*" + factor + ")"
+    }
+    give "BigInt(" + json.quote(text) + ")"
+}
+
+emitCall(ctx: Scope, id: Int): String -> {
+    tree := ctx.tree
+    callee := tree[id + 1]
+    name := callee.text
+    args := ""
+    when callee.op == "field" {
+        base := tree[id + 2]
+        when base.op == "id" and resolve(ctx.globals, base.text).kind == "use" {
+            name = base.text + "." + name
+        } otherwise {
+            args = emitValue(ctx, id + 2)
+        }
+    }
+    i := afterNode(tree, id + 1)
+    loop {
+        when i >= afterNode(tree, id) { break }
+        when args != "" { args = args + "," }
+        args = args + emitValue(ctx, i)
+        i = afterNode(tree, i)
+    }
+    when resolve(ctx.globals, name).kind == "fn" { give "v_" + name + "(" + args + ")" }
+    when name == "json.encode" or name == "json.decode" { diagnose("E020") }
+    give "$.lib[" + json.quote(name) + "](" + args + ")"
+}
+
+emitValue(ctx: Scope, id: Int): String -> {
+    tree := ctx.tree
+    node := tree[id]
+    op := node.op
+    text := node.text
+    a := id + 1
+    when op == "lit" { give emitLiteral(text) }
+    when op == "id" { give "v_" + text }
+    when op == "call" { give emitCall(ctx, id) }
+    when op == "ask" { give "$.ask(" + emitValue(ctx, a) + ")" }
+    when op == "field" {
+        when tree[a].op == "id" and enumType(ctx, tree[a].text) {
+            give json.quote(tree[a].text + "." + text)
+        }
+        give emitValue(ctx, a) + "[" + json.quote(text) + "]"
+    }
+    when op == "index" {
+        give "$.get(" + emitValue(ctx, a) + "," + emitValue(ctx, afterNode(tree, a)) + ")"
+    }
+    when op == "unary" {
+        value := emitValue(ctx, a)
+        when text == "not" { give "(!" + value + ")" }
+        give "$.neg(" + value + ")"
+    }
+    when op == "binary" {
+        left := emitValue(ctx, a)
+        right := emitValue(ctx, afterNode(tree, a))
+        when text == "and" { give "(" + left + "&&" + right + ")" }
+        when text == "or" { give "(" + left + "||" + right + ")" }
+        give "$.op(" + json.quote(text) + "," + left + "," + right + ")"
+    }
+    when op == "new" or op == "list" {
+        entries := ""
+        children(tree, id) each k {
+            when entries != "" { entries = entries + "," }
+            when op == "new" {
+                entries = entries + "[" + json.quote(tree[k].text) + "]:" + emitValue(ctx, k + 1)
+            } otherwise {
+                entries = entries + emitValue(ctx, k)
+            }
+        }
+        when op == "list" { give "[" + entries + "]" }
+        give "({{" + entries + "}})"
+    }
+    diagnose("E020")
+    give ""
+}
+
+emitAssign(ctx: Scope, id: Int): String -> {
+    tree := ctx.tree
+    node := tree[id]
+    rhs := id + 1
+    prefix := "let v_" + node.text + "="
+    setup := ""
+    tail := ""
+    when node.op == "set" {
+        rhs = afterNode(tree, id + 1)
+        i := id + 1
+        path := ""
+        loop {
+            when tree[i].op == "id" { break }
+            key := json.quote(tree[i].text)
+            when tree[i].op == "index" { key = emitValue(ctx, afterNode(tree, i + 1)) }
+            when path != "" { path = "," + path }
+            path = key + path
+            i = i + 1
+        }
+        root := "v_" + tree[i].text
+        prefix = root + "="
+        when path != "" {
+            setup = "const edit{id}=$.edit(" + root + ",[" + path + "]);\n"
+            prefix = prefix + "edit{id}("
+            tail = ")"
+        }
+    }
+    value := emitValue(ctx, rhs)
+    handler := afterNode(tree, rhs)
+    when handler < afterNode(tree, id) {
+        setup = setup + "const tmp{id}=" + value + ";\nif(tmp{id}===$.failed)" + emitStatement(ctx, handler)
+        value = "tmp{id}"
+    } otherwise {
+        when tree[rhs].op == "call" and (tree[rhs].text == "int" or tree[rhs].text == "read") {
+            value = "$.unwrap(" + value + ")"
+        }
+    }
+    when node.op == "set" and ctx.tree[id + 1].op == "id" {
+        value = "$.assigned(v_" + ctx.tree[id + 1].text + "," + value + ")"
+    }
+    ty := canonical(node.annotation)
+    when integerType(ty) and ty != "Int" { value = "$.narrow(" + value + "," + json.quote(ty) + ")" }
+    give setup + prefix + value + tail + ";\n"
+}
+
+emitFunction(ctx: Scope, id: Int): String -> {
+    tree := ctx.tree
+    i := id + 1
+    args := ""
+    loop {
+        when tree[i].op != "param" { break }
+        when args != "" { args = args + "," }
+        args = args + "v_" + tree[i].text
+        i = i + 1
+    }
+    prefix := "function v_" + tree[id].text + "(" + args + ")"
+    when tree[i].op == "block" { give prefix + emitStatement(ctx, i) }
+    give prefix + "{{return " + emitValue(ctx, i) + ";}}\n"
+}
+
+emitMatch(ctx: Scope, id: Int): String -> {
+    tree := ctx.tree
+    output := "{{const match{id}=" + emitValue(ctx, id + 1) + ";\n"
+    i := afterNode(tree, id + 1)
+    loop {
+        when tree[i].op != "arm" { break }
+        output = output + "if($.op(" + json.quote(tree[i].text) + ",match{id}," + emitValue(ctx, i + 1) + ")){{\n"
+        output = output + emitStatement(ctx, afterNode(tree, i + 1)) + "}}else "
+        i = afterNode(tree, i)
+    }
+    give output + "{{\n" + emitStatement(ctx, i) + "}}}}\n"
+}
+
+emitStatement(ctx: Scope, id: Int): String -> {
+    tree := ctx.tree
+    node := tree[id]
+    op := node.op
+    a := id + 1
+    when op == "use" or op == "type" { give "" }
+    when op == "fn" { give emitFunction(ctx, id) }
+    when op == "var" or op == "const" or op == "set" { give emitAssign(ctx, id) }
+    when op == "block" or op == "root" {
+        output := "{{\n"
+        children(tree, id) each k { output = output + emitStatement(ctx, k) }
+        give output + "}}\n"
+    }
+    when op == "out" { give "$.out(" + emitValue(ctx, a) + ");\n" }
+    when op == "call" { give emitCall(ctx, id) + ";\n" }
+    when op == "give" {
+        when node.width == 1 { give "return;\n" }
+        give "return " + emitValue(ctx, a) + ";\n"
+    }
+    when op == "stop" {
+        when node.width == 1 { give "$.stop(0n);\n" }
+        give "$.stop(" + emitValue(ctx, a) + ");\n"
+    }
+    when op == "when" {
+        yes := afterNode(tree, a)
+        no := afterNode(tree, yes)
+        output := "if(" + emitValue(ctx, a) + ")" + emitStatement(ctx, yes)
+        when no < afterNode(tree, id) { output = output + "else " + emitStatement(ctx, no) }
+        give output
+    }
+    when op == "check" { give emitMatch(ctx, id) }
+    when op == "each" or op == "times" {
+        binding := "step{id}"
+        when op == "each" { binding = "v_" + node.text }
+        give "for(const " + binding + " of $.iterate(" + emitValue(ctx, a) + "))" + emitStatement(ctx, afterNode(tree, a))
+    }
+    when op == "loop" { give "while(true)" + emitStatement(ctx, a) }
+    when op == "next" { give "continue;\n" }
+    when op == "break" { give "break;\n" }
+    when op == "raise" { give "$.raise(" + emitValue(ctx, a) + ");\n" }
+    when op == "try" {
+        message := afterNode(tree, a)
+        give "try" + emitStatement(ctx, a) + "catch(err){{const v_" + tree[message].text + "=$.caught(err);\n" + emitStatement(ctx, message + 1) + "}}\n"
+    }
+    diagnose("E020")
+    give ""
+}
+
+generate(ctx: Scope): String -> {
+    body := emitStatement(ctx, 0)
+    give "\"use strict\";\nconst $=require(\"./orku-runtime.cjs\");\n$.run(()=>" + body + ");"
+}

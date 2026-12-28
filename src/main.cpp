@@ -29,7 +29,7 @@ int main(int argc,char** argv){
     _setmode(_fileno(stderr),_O_BINARY);
 #endif
     string cmd=argc>1?argv[1]:"",path=argc>2?argv[2]:"";
-    if(argc==2&&cmd=="--version"){cout<<"orku 0.1.0-alpha.9-dev\n";return 0;}
+    if(argc==2&&cmd=="--version"){cout<<"orku 0.1.0-beta.1-dev\n";return 0;}
     if(argc==2&&cmd=="--help") return usage(0);
     if(argc==2&&cmd=="repl") return repl();
     try{
