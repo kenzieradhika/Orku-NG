@@ -15,6 +15,11 @@ vmCall(c,name,n) -> {
         arity(c,n,load(fn+24))
         give vmEmit(c,7,load(fn+16),n)
     }
+    when byte(name)==95 and byte(name+1)==95 {
+        fix := vmEmit(c,7,0,n)
+        symbol(c,c+40,name,fix,n)
+        give 0
+    }
     when same(name,"convert") or same(name,"asText") or same(name,"countValue") { arity(c,n,1) }
     give vmEmit(c,8,name,n)
 }
@@ -140,6 +145,9 @@ portableOutput(c,dest) -> {
         abortBuild(c,"expected a new output file")
     }
     ok := writeBytes(fd,load(c+8),here(c))
+    when (portableHost()==2 or portableHost()==4) and not wasm(c) and not pe(c) and not darwin(c) {
+        when sys(91,fd,448,0,0,0,0)!=0 { ok = 0 }
+    }
     when sys(3,fd,0,0,0,0,0) or not ok { abortBuild(c,"cannot write module") }
     give 0
 }

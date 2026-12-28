@@ -262,6 +262,7 @@ callCore(c,name,n) -> {
         when same(name,"int") { target = "convert" t = 1 }
         when same(name,"len") { target = "countValue" t = 1 }
         e := findSymbol(load(c+120),name)
+        when not e and not target and load(c+136) { e = laterFunction(c,name) }
         when e {
             give typedCall(c,e,n,0)
         }
@@ -793,7 +794,36 @@ assignmentAhead(tok) -> {
         tok = load(tok+16)
     }
 }
-coreFunction(c) -> {
+// Resolve a call to a later function in the same unit. Read just the
+// signature, preserving the caller's scope and source position.
+laterFunction(c,key) -> {
+    saved := load(c)
+    pos := saved
+    loop {
+        when not pos or not byte(load(pos)) { store(c,saved) give 0 }
+        when same(load(pos),key) {
+            store(c,pos)
+            when isFunction(c) { break }
+        }
+        pos = load(pos+16)
+    }
+    last := load(c+320)
+    vars := load(c+24)
+    generic := load(c+264)
+    used := load(c+272)
+    inner := load(c+376)
+    store(c+24,0)
+    store(c+264,0)
+    fn := coreSignature(c)
+    store(c,saved)
+    store(c+320,last)
+    store(c+24,vars)
+    store(c+264,generic)
+    store(c+272,used)
+    store(c+376,inner)
+    give fn
+}
+coreSignature(c) -> {
     name := identifier(c)
     when eat(c,"[") {
         store(c+264,identifier(c))
@@ -806,8 +836,6 @@ coreFunction(c) -> {
     poke(fnName+1,95)
     moveBytes(fnName+2,name,length(name))
     count := 0
-    start := here(c)
-    fix := functionStart(c)
     need(c,"(")
     when not eat(c,")") {
         loop {
@@ -833,13 +861,20 @@ coreFunction(c) -> {
     result := 0
     when eat(c,":") { result = typeRef(c) }
     when load(c+264) and not load(c+272) { err(c,"E202") }
-    wParams(c,count)
+    need(c,"->")
     symbol(c,c+280,name,params,count)
+    give symbol(c,c+120,name,fnName,result)
+}
+coreFunction(c) -> {
+    start := here(c)
+    fix := functionStart(c)
+    fn := coreSignature(c)
+    count := load(load(c+280)+24)
+    result := load(fn+24)
+    wParams(c,count)
     store(c+128,result)
     store(c+136,1)
-    symbol(c,c+32,fnName,start,count)
-    symbol(c,c+120,name,fnName,result)
-    need(c,"->")
+    symbol(c,c+32,load(fn+16),start,count)
     sourceLocation(c,load(load(c)+8))
     when same(peek(c),"{") {
         done := coreBody(c)

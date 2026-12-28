@@ -1,0 +1,15 @@
+use "lexer.ork"
+use file
+use json
+
+source := file.read("input.ork")
+size := len(source)
+source = source + " \n  "
+state := startStream(source)
+loop {
+    state = readToken(source, size, state)
+    when state.previous == "" {
+        break
+    }
+    out json.quote(state.previous)
+}

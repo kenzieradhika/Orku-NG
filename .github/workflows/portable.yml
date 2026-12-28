@@ -40,11 +40,11 @@ jobs:
             arch: X64
             target: windows-x64
             cli: orku.exe
-          - os: macos-15-intel
+          - os: macos-26-intel
             arch: X64
             target: macos-x64
             cli: orku-macos-x64
-          - os: macos-15
+          - os: macos-26
             arch: ARM64
             target: macos-arm64
             cli: orku-macos-arm64

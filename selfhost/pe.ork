@@ -81,6 +81,8 @@ peHeader(c,start) -> {
     patch32(opt+208,base+1024)
     patch32(opt+212,104)
     peSection(opt+240,".text",4096,4096,size-4096,1610612768)
+    // The loader requires contiguous virtual sections. Keep the gap zero-filled.
+    patch32(opt+248,base-4096)
     peSection(opt+280,".data",base,size,4096,3221225536)
     patch32(data+512,base+768)
     patch32(data+524,base+640)

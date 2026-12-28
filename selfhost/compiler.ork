@@ -894,7 +894,7 @@ compile(c, source) -> {
         coreRoot(c)
     }
     functionEnd(c, frame)
-    when load(c+448) { store(c+464,start) give 0 }
+    when load(c+448) { store(c+464,start) }
     patch := load(c + 40)
     loop {
         when patch == 0 { break }
@@ -908,6 +908,7 @@ compile(c, source) -> {
         otherwise { resolve(c, load(patch + 16), load(fn + 16)) }
         patch = load(patch + 8)
     }
+    when load(c+448) { give 0 }
     when wasm(c) { give wModule(c) }
     when darwin(c) { give macHeader(c,start) }
     when pe(c) { give peHeader(c,start) }
@@ -935,7 +936,7 @@ execute(c) -> {
     abortBuild(c,"execveat failed")
 }
 writeProgram(c,dest) -> {
-    when portableHost()==1 or portableHost()==3 or portableHost()>=5 { give portableOutput(c,dest) }
+    when portableHost() { give portableOutput(c,dest) }
     // Create beside the destination and publish only after a complete write.
     suffix := ".orku-new"
     path := reserve(c,length(dest)+length(suffix)+1)

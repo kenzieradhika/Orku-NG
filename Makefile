@@ -36,6 +36,7 @@ orku: build/stage2
 
 test: orku
 	python3 tests/selfhost.py
+	python3 tests/frontend.py
 	python3 tests/run.py
 	python3 tests/regression.py
 	python3 tests/native.py

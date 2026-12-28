@@ -1,0 +1,12 @@
+use "parser.ork"
+use file
+use json
+
+input := file.read("input.ork")
+parseSource(input) each item {
+    out json.quote(item.op)
+    out json.quote(item.text)
+    out json.quote(item.annotation)
+    out json.quote(item.generic)
+    out item.width
+}
