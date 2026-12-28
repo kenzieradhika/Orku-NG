@@ -1,0 +1,208 @@
+// Decimal digits are little endian, with units at 1080. The extra
+// fractional positions represent the smallest binary64 midpoint exactly.
+powTwo(k) -> {
+    n := 1
+    loop {
+        when k <= 0 { give n }
+        n = n * 2
+        k = k - 1
+    }
+}
+magnitude(x) -> {
+    when x < 0 { give x + 9223372036854775808 }
+    give x
+}
+floatBox(x) -> {
+    when magnitude(x) / 4503599627370496 == 2047 { rtFail("R302") }
+    give box(4,x)
+}
+scaleDecimal(p, n, factor) -> {
+    carry := 0
+    i := 0
+    loop {
+        when i >= n { break }
+        d := byte(p+i)*factor+carry
+        poke(p+i,d%10)
+        carry = d/10
+        i = i+1
+    }
+    when carry {
+        poke(p+n,carry)
+        n = n+1
+    }
+    give n
+}
+readFloat(s) -> {
+    p := pool(1400)
+    i := 0
+    loop {
+        when byte(s+i) == 46 { break }
+        i = i+1
+        when i > 310 { rtFail("R302") }
+    }
+    place := 1079+i
+    bottom := place
+    loop {
+        when byte(s) == 0 { break }
+        when byte(s) != 46 {
+            when place < 0 { rtFail("R302") }
+            poke(p+place,byte(s)-48)
+            bottom = place
+            place = place-1
+        }
+        s = s+1
+    }
+    power := 0
+    top := 1399
+    loop {
+        when top < bottom { give box(4,0) }
+        when byte(p+top) != 0 { break }
+        top = top-1
+    }
+    loop {
+        when top < 1080 or (top == 1080 and byte(p+top) == 1) { break }
+        carry := 0
+        j := top
+        loop {
+            when j < bottom { break }
+            d := carry*10+byte(p+j)
+            poke(p+j,d/2)
+            carry = d%2
+            j = j-1
+        }
+        when carry {
+            bottom = bottom-1
+            when bottom < 0 { rtFail("R302") }
+            poke(p+bottom,5)
+        }
+        when byte(p+top) == 0 { top = top-1 }
+        power = power+1
+    }
+    loop {
+        when byte(p+1080) or power <= -1022 { break }
+        scaleDecimal(p+bottom,1080-bottom,2)
+        power = power-1
+    }
+    bits := 0
+    i = 0
+    loop {
+        when i == 53 { break }
+        bits = bits*2+byte(p+1080)
+        poke(p+1080,0)
+        scaleDecimal(p+bottom,1080-bottom,2)
+        i = i+1
+    }
+    when byte(p+1080) {
+        i = bottom
+        loop {
+            when i >= 1080 { break }
+            when byte(p+i) { break }
+            i = i+1
+        }
+        when i < 1080 or bits%2 { bits = bits+1 }
+    }
+    give floatBox((power+1022)*4503599627370496+bits)
+}
+exactDigits(m, e) -> {
+    p := pool(1400)
+    low := 1080
+    factor := 2
+    when e < 0 {
+        low = low+e
+        factor = 5
+        e = -e
+    }
+    n := 0
+    loop {
+        poke(p+low+n,m%10)
+        n = n+1
+        m = m/10
+        when m == 0 { break }
+    }
+    loop {
+        when e == 0 { give p }
+        n = scaleDecimal(p+low,n,factor)
+        e = e-1
+    }
+}
+compareDigits(a,b) -> {
+    i := 1399
+    loop {
+        when i < 0 { give 0 }
+        when byte(a+i) != byte(b+i) { give byte(a+i)-byte(b+i) }
+        i = i-1
+    }
+}
+roundedDigits(p,x,low,high,odd) -> {
+    moveBytes(p+1080,x+1080,320)
+    k := 1080
+    loop {
+        poke(p+k,byte(x+k))
+        j := 0
+        loop {
+            when j >= k-1 or byte(x+j) { break }
+            j = j+1
+        }
+        up := byte(x+k-1)>5 or (byte(x+k-1)==5 and (j<k-1 or byte(x+k)%2))
+        attempt := 0
+        loop {
+            i := k
+            when up {
+                loop {
+                    when byte(p+i) != 9 { break }
+                    poke(p+i,0)
+                    i = i+1
+                }
+                poke(p+i,byte(p+i)+1)
+            }
+            when compareDigits(p,low)>=odd and compareDigits(p,high)<=-odd { give k }
+            moveBytes(p+k,x+k,i-k+1)
+            up = not up
+            attempt = attempt+1
+            when attempt == 2 { break }
+        }
+        k = k-1
+        when k == 0 { rtFail("R302") }
+    }
+}
+floatText(raw) -> {
+    b := magnitude(raw)
+    when b == 0 { give "0.0" }
+    order := b/4503599627370496
+    m := b%4503599627370496
+    power := -1074
+    when order {
+        m = m+4503599627370496
+        power = order-1075
+    }
+    step := 2
+    when order>1 and m==4503599627370496 { step = 1 }
+    x := exactDigits(m,power)
+    low := exactDigits(m*4-step,power-2)
+    high := exactDigits(m*4+2,power-2)
+    p := pool(1400)
+    cut := roundedDigits(p,x,low,high,m%2)
+    result := pool(1450)
+    w := result
+    when raw < 0 {
+        poke(w,45)
+        w = w+1
+    }
+    i := 1399
+    loop {
+        when i<=1080 or byte(p+i) { break }
+        i = i-1
+    }
+    when cut == 1080 { cut = 1079 }
+    loop {
+        when i < cut { break }
+        when i == 1079 {
+            poke(w,46)
+            w = w+1
+        }
+        poke(w,48+byte(p+i))
+        w = w+1
+        i = i-1
+    }
+    give result
+}
