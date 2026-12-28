@@ -1,4 +1,4 @@
-# Toolkit Orku 0.1.0-alpha.7-dev
+# Toolkit Orku 0.1.0-alpha.8-dev
 
 Ekstensi eksperimental ini melengkapi draf Core. Gunakan Linux x86-64. Jalankan `make test` untuk menguji CLI, interpreter, native, dan bootstrap. Perintah `make test-editor` memerlukan Node.js.
 
@@ -6,7 +6,7 @@ Ekstensi eksperimental ini melengkapi draf Core. Gunakan Linux x86-64. Jalankan 
 |---|---|---|
 | Pustaka dasar, modul lokal dan paket | Ya | Ya |
 | try, catch, raise, together | Ya | Ya |
-| http | Ya | E020 |
+| http, web, sqlite, json.encode, json.decode | Ya | E020 |
 
 ## Pustaka dasar
 
@@ -83,6 +83,8 @@ Interpreter memakai thread. ELF memakai satu proses Linux per tugas melalui `for
 Jalankan `python3 tests/runtime.py` untuk membandingkan hasil interpreter dan ELF. Tes mencakup error bertingkat, pemulihan list, pola lompatan keluar blok, dua tugas yang harus saling menunggu, serta pesan error besar dan karakter NUL.
 
 ## HTTP lokal
+
+Lihat [panduan web dan SQLite](Web.md) untuk server dengan banyak rute, middleware, template dan API menu.
 
 Jalankan `./orku run examples/http.ork` lalu segera jalankan `./orku run examples/client.ork` di terminal kedua. Hasilnya `Halo dari Orku!`.
 

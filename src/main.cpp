@@ -16,7 +16,7 @@ static int usage(int status){
 }
 int main(int argc,char** argv){
     string cmd=argc>1?argv[1]:"",path=argc>2?argv[2]:"";
-    if(argc==2&&cmd=="--version"){cout<<"orku 0.1.0-alpha.7-dev\n";return 0;}
+    if(argc==2&&cmd=="--version"){cout<<"orku 0.1.0-alpha.8-dev\n";return 0;}
     if(argc==2&&cmd=="--help") return usage(0);
     if(argc==2&&cmd=="repl") return repl();
     try{

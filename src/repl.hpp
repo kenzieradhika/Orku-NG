@@ -38,6 +38,7 @@ string inspectValue(const Value& v,Token at,bool nested=false){
 
 // Only definitions survive as syntax. Never replay old statements or their I/O.
 struct Session {
+    web::App app;
     Node definitions{"root"};
     Env types,values;
 
@@ -55,6 +56,7 @@ struct Session {
             else next.kids.push_back(node);
         }
         Engine engine;
+        engine.app=app;
         // A generic function may receive its first arguments in a later entry.
         engine.check(next,true);
         if(definition){
@@ -73,6 +75,7 @@ struct Session {
             engine.checking=false;
             engine.exec(input,live);
         }
+        app=move(engine.app);
         types=move(checked);
         values=move(live);
     }

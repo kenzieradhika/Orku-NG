@@ -1,6 +1,6 @@
 # Orku NG
 
-**0.1.0-alpha.7-dev** · Implementasi awal Orku Core untuk Linux
+**0.1.0-alpha.8-dev** · Implementasi awal Orku Core untuk Linux
 
 Orku membaca program `.ork` tanpa PHP. Tulis skrip langsung di tingkat berkas, beri anotasi tipe saat diperlukan, dan periksa program sebelum menjalankannya.
 
@@ -22,6 +22,8 @@ Total Rp20000
 ```
 
 ## Fitur pengembangan
+
+[API menu alpha.8](docs/Web.md) menunjukkan cara membuat, membaca, memperbarui, dan menghapus data di SQLite melalui HTTP lokal. Gunakan `./orku check examples/menu_api.ork` untuk memeriksa kode tanpa menjalankan server. Modul web, sqlite dan konversi JSON bertipe masih khusus interpreter. SQLite memerlukan `libsqlite3.so.0` dan glibc yang kompatibel untuk menjalankan contoh serta pengujian integrasi.
 
 [Alat pengembangan alpha.7](docs/DeveloperTools.md) mencakup formatter, lint, pengujian, benchmark, dokumentasi, debugger, LSP, dan katalog paket berversi. Coba `./orku --help`, `./orku test` dan `./orku debug examples/order.ork` setelah menjalankan `make`.
 

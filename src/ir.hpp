@@ -137,6 +137,7 @@ struct Lower {
         }
         if(op=="call"){
             string name=engine.callee(a[0]);
+            if(name.starts_with("web.")) fail(t,"E020",name+" hanya tersedia di interpreter");
             Signature sig{name};
             vector<int> args;
             if(engine.method(a[0])){
@@ -160,6 +161,8 @@ struct Lower {
             }
             static const map<string,int> lib={{"len",Length},{"int",ParseInt},{"file.read",ReadFile},
                 {"math.abs",Abs},{"math.min",Min},{"math.max",Max}};
+            if(name.starts_with("sqlite.")||name=="json.encode"||name=="json.decode")
+                fail(t,"E020",name+" hanya tersedia di interpreter");
             if(name.starts_with("http.")) fail(t,"E020","HTTP hanya tersedia di interpreter");
             int opId=operations.count(name)?operations.at(name).op:lib.at(name);
             return emit(Builtin,t,slot(),args.empty()?-1:args[0],args.size()>1?args[1]:-1,opId);

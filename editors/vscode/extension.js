@@ -4,7 +4,12 @@ const modules = {
     math: ['abs(x)', 'min(a, b)', 'max(a, b)', 'sign(x)'],
     file: ['read(path)', 'exists(path)', 'create(path, text)'],
     time: ['now()'],
-    json: ['valid(text)', 'quote(text)'],
+    json: ['valid(text)', 'quote(text)', 'encode(value)', 'decode(text, model)'],
+    web: ['route(method, path, handler)', 'before(filter)', 'serve(port, count)', 'header(name)',
+          'status(code)', 'json(value)', 'render(template, record)'],
+    sqlite: ['migrate(path, version, statements)', 'exec(path, sql)', 'query(path, sql)',
+             'all(path, table)', 'insert(path, table, record)', 'find(path, table, id, model)',
+             'rows(path, table, model)', 'update(path, table, id, record)', 'delete(path, table, id)'],
     http: ['serve(port, body)', 'get(port, path)']
 };
 const keywords = 'use type struct enum Option out ask give when otherwise check times each loop wait stop break next else try catch raise together and or not true false'.split(' ');
