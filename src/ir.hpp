@@ -144,7 +144,9 @@ struct Lower {
             }
             static const map<string,int> lib={{"len",Length},{"int",ParseInt},{"file.read",ReadFile},
                 {"math.abs",Abs},{"math.min",Min},{"math.max",Max}};
-            return emit(Builtin,t,slot(),args.at(0),args.size()>1?args[1]:-1,lib.at(name));
+            if(name.starts_with("http.")) fail(t,"E020","HTTP hanya tersedia di interpreter");
+            int opId=operations.count(name)?operations.at(name).op:lib.at(name);
+            return emit(Builtin,t,slot(),args.empty()?-1:args[0],args.size()>1?args[1]:-1,opId);
         }
         throw runtime_error("IR expression "+op);
     }
@@ -153,6 +155,7 @@ struct Lower {
     }
     void stmt(const Node& a){
         auto t=a.t;auto op=a.op;
+        if(op=="try"||op=="raise"||op=="together") fail(t,"E020",op+" hanya tersedia di interpreter");
         if(op=="fn"||op=="type"||op=="use") return;
         if(op=="block"||op=="root"){
             for(auto& x:a.kids) stmt(x);

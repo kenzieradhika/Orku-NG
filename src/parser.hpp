@@ -39,7 +39,7 @@ const map<string,int> priority={
     {"..",6},{"+",7},{"-",7},{"*",8},{"/",8},{"%",8}
 };
 const set<string> words={"use","type","out","ask","give","when","otherwise","check","times","each",
-    "loop","wait","stop","break","next","else","true","false","and","or","not","_"};
+    "together","loop","wait","stop","break","next","else","true","false","and","or","not","_"};
 vector<Token> lex(string s){
     if(!validUTF(s)) fail({},"E001","UTF-8 tidak sah");
     if(s.starts_with("\xef\xbb\xbf")) s.erase(0,3);
@@ -89,8 +89,8 @@ vector<Token> lex(string s){
             if((c=='}'||c==')'||c==']')&&!nesting.empty()) nesting.pop_back();
         }
         t.s=s.substr(start,i-start);
-        if((t.s=="otherwise"||t.s=="else"||t.s=="|>"||t.s=="}")&&!ts.empty()&&ts.back().s=="\n") ts.pop_back();
-        if(t.s=="together"||t.s=="send"||t.s=="unsafe"||t.s=="pub") fail(t,"E020","Fitur di luar Core");
+        if(((t.s=="catch"&&ts.size()>1&&ts[ts.size()-2].s=="}")||t.s=="otherwise"||t.s=="else"||t.s=="|>"||t.s=="}")&&!ts.empty()&&ts.back().s=="\n") ts.pop_back();
+        if(t.s=="send"||t.s=="unsafe"||t.s=="pub") fail(t,"E020","Fitur di luar Core");
         ts.push_back(t);
         for(char ch:t.s) if((ch&192)!=128) ++col;
     }
@@ -206,7 +206,7 @@ struct Parser {
         Depth guard(depth,peek());
         Token t=peek();string s=t.s;
         Node a(s,t);
-        if(root&&eat("use")) return Node("use",name());
+        if(root&&eat("use")) return Node("use",peek().s.starts_with('"')?take():name());
         if(root&&eat("type")){
             a.t=name();
             if(!isupper(a.t.s[0])) fail(a.t,"E010","Nama tipe harus dimulai huruf besar");
@@ -231,6 +231,19 @@ struct Parser {
             need("->");
             a.kids.push_back(peek().s=="{"?block():expr());
             return a;
+        }
+        if(eat("together")){
+            auto body=block();
+            if(body.kids.empty()||body.kids.size()>16) fail(t,"E020","together memerlukan 1 sampai 16 panggilan");
+            for(auto& child:body.kids) if(child.op!="call") fail(child.t,"E010","Tugas harus berupa panggilan");
+            return Node("together",t,move(body.kids));
+        }
+        if(s=="try"&&peek(1).s=="{"){
+            take();auto body=block();need("catch");auto id=name();
+            return Node("try",t,{move(body),Node("error",id),block()});
+        }
+        if(s=="raise"&&peek(1).s!="("&&peek(1).s!=":="&&peek(1).s!="="&&peek(1).s!="::"&&peek(1).s!=":"){
+            take();return Node("raise",t,{expr()});
         }
         if(eat("out")||eat("wait")){a.kids.push_back(expr());return a;}
         if(eat("give")||eat("stop")){if(!end()) a.kids.push_back(expr());return a;}

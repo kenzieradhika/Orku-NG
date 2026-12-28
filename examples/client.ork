@@ -1,0 +1,7 @@
+use http
+
+body := http.get(8080, "/") else {
+    out "Server lokal belum siap."
+    stop 1
+}
+out body

@@ -1,6 +1,6 @@
 # Orku NG
 
-**0.1.0-alpha.3** · Implementasi awal Orku Core untuk Linux
+**0.1.0-alpha.4-dev** · Implementasi awal Orku Core untuk Linux
 
 Orku membaca program `.ork` tanpa PHP. Tulis skrip langsung di tingkat berkas, beri anotasi tipe saat diperlukan, dan periksa program sebelum menjalankannya.
 
@@ -20,6 +20,10 @@ out "Total Rp{total}"
 Gratis ongkir
 Total Rp20000
 ```
+
+## Fitur pengembangan
+
+[Petunjuk dan batasan alpha.4-dev](docs/Toolkit.md) mencakup pustaka baru, impor antarberkas, paket lokal, penanganan error, tugas paralel, HTTP lokal, ekstensi VS Code dan bootstrap Seed. Coba `./orku run examples/project/main.ork` atau `./orku run examples/tasks.ork` setelah membangun CLI. HTTP, tugas paralel, dan penanganan error terstruktur masih khusus interpreter.
 
 ## Mulai di Linux
 

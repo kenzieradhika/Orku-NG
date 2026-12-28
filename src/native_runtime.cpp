@@ -1,5 +1,6 @@
 // Freestanding Linux x86-64 runtime. No headers from the host language runtime.
 #include "native_api.hpp"
+#include "corelib.hpp"
 using U=unsigned long;
 using I=__int128;
 using UI=unsigned __int128;
@@ -285,8 +286,48 @@ static V parse(Block* b){
     return scalar(neg?-n:n);
 }
 OP(Builtin){
+    if(d->mode==Now){
+        long ts[2]={};
+        sys(228,0,long(ts));
+        replace(f[d->dst],scalar(ts[0]*1000+ts[1]/1000000));
+        return;
+    }
     V a=f[d->a],v{};
-    if(d->mode==Length){
+    if(d->mode==Sign) v=scalar((integer(a)>0)-(integer(a)<0));
+    else if(d->mode>=Upper){
+        auto s=data(a.heap);
+        U n=a.heap->size,l=0,r=n;
+        switch(d->mode){
+        case Upper: case LowerCase:
+            v=text(s,n);
+            for(U i=0;i<n;i++) data(v.heap)[i]=corelib::changeCase(s[i],d->mode==Upper);
+            break;
+        case Trim:
+            while(l<r&&corelib::space(s[l])) ++l;
+            while(r>l&&corelib::space(s[r-1])) --r;
+            v=text(s+l,r-l);break;
+        case CharAt:
+            corelib::character(s,n,f[d->b].bits,l,r);
+            if(l==r) error(d,"R303","Indeks di luar batas");
+            v=text(s+l,r-l);break;
+        case Contains:{
+            auto b=f[d->b].heap;
+            v=scalar(corelib::contains(s,n,data(b),b->size),Bool);break;
+        }
+        case JsonValid:v=scalar(corelib::Json{s,n}.valid(),Bool);break;
+        case JsonQuote:
+            v=scalar(0,String);v.heap=block(n*6+3);
+            v.heap->size=corelib::quote(s,n,data(v.heap));break;
+        case Exists:v=scalar(len(s)==n&&sys(21,long(s),0)==0,Bool);break;
+        case CreateFile:{
+            auto b=f[d->b].heap;
+            long fd=len(s)==n?sys(2,long(s),1|64|128,0600):-1;
+            bool ok=fd>=0&&writeAll(fd,data(b),b->size);
+            if(fd>=0&&sys(3,fd)!=0) ok=false;
+            v=scalar(ok,Bool);break;
+        }
+        }
+    }else if(d->mode==Length){
         U n=a.heap->size;
         if(a.kind==String) for(U i=0;i<a.heap->size;i++) n-=(data(a.heap)[i]&192)==128;
         v=scalar(n);

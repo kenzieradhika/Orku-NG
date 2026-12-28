@@ -1,5 +1,10 @@
 #pragma once
 #include "value.hpp"
+#include "library.hpp"
+#include "http.hpp"
+#include <future>
+#include <mutex>
+inline mutex outputLock;
 
 struct Binding { Value val; bool fixed=false,constant=false; };
 using Env=map<string,Binding>;
@@ -14,7 +19,7 @@ struct Engine {
     // Inferred types are kept separately for each specialization.
     vector<string> scopeKey;
     map<vector<string>,map<const Node*,string>> inferred;
-    bool checking=true,constant=false,inFunction=false;
+    bool worker=false,checking=true,constant=false,inFunction=false;
     int loops=0,depth=0;
     string result;
 
@@ -72,6 +77,19 @@ struct Engine {
         return {"String",0,r};
     }
     Value builtin(string name,Token t,const vector<Value>& args){
+        if(name=="http.get"||name=="http.serve"){
+            require(args.size()==2&&args[0].type=="Int"&&args[1].type=="String",t);
+            bool server=name=="http.serve";
+            Value v(server?"Bool":"String");
+            if(!checking){
+                auto port=args[0].n;
+                bool ok=port>0&&port<=65535&&local_http::exchange(int(port),args[1].str,server,v.str);
+                if(server) v.n=ok;
+                else v.failed=!ok||!validUTF(v.str);
+            }
+            return v;
+        }
+        if(operations.count(name)) return libraryCall(operations.at(name),args,t,checking);
         if(name!="math.min"&&name!="math.max"&&name!="math.abs"&&name!="file.read"&&name!="len"&&name!="int")
             fail(t,"E101","Fungsi tidak ditemukan "+name);
         require(!args.empty(),t);
@@ -159,6 +177,10 @@ struct Engine {
                 v=Value(result);
             }else v=eval(body,local,result);
         }catch(Return& r){v=r.value;}
+        catch(...){
+            scopeKey=move(outerKey);loops=outer;inFunction=was;result=move(old);
+            throw;
+        }
         if(checking){
             require(result.empty()||result==v.type,f.t);
             signatures[sig]=v.type;active.erase(name);
@@ -175,7 +197,7 @@ struct Engine {
     }
     bool fallible(const Node& a){
         if(a.op!="call") return false;
-        auto s=callee(a[0]);return s=="int"||s=="file.read";
+        auto s=callee(a[0]);return s=="int"||s=="file.read"||s=="http.get";
     }
     Value eval(const Node& a,Env& env,string expected="",bool allowResult=false){
         auto value=evaluate(a,env,expected,allowResult);
@@ -195,6 +217,7 @@ struct Engine {
             if(constant) fail(t,"E204","Input dalam konstanta");
             auto prompt=text(a[0].t,env);
             if(checking) return Value("String");
+            if(worker) fail(t,"R309","ask tidak tersedia dalam tugas");
             cout<<prompt.str<<flush;
             string line;
             if(!getline(cin,line)||!validUTF(line)) fail(t,"R305","Masukan gagal");
@@ -334,6 +357,7 @@ struct Engine {
             else bind(env,t,move(x),op=="const",op=="const");
         }else if(op=="out"){
             auto s=display(eval(a[0],env),t);
+            lock_guard lock(outputLock);
             if(!checking&&!(cout<<s<<'\n')) fail(t,"R305","Output gagal");
         }else if(op=="call") eval(a,env);
         else if(op=="give"){
@@ -358,6 +382,53 @@ struct Engine {
                     this_thread::sleep_for(chrono::milliseconds((long long)ms));
                     x.n-=ms;
                 }
+            }
+        }else if(op=="raise"){
+            auto message=eval(a[0],env);
+            require(message.type=="String",t);
+            if(!checking) fail(t,"R308",message.str);
+            return true;
+        }else if(op=="try"){
+            auto handler=[&](string message){
+                Env local=env;
+                bind(local,a[1].t,Value("String",0,move(message)),true);
+                bool closed=false;
+                try{closed=scoped(a[2],local);}
+                catch(const Jump&){
+                    for(auto& [name,b]:env) b=move(local.at(name));
+                    throw;
+                }
+                if(!checking) for(auto& [name,b]:env) b=move(local.at(name));
+                return closed;
+            };
+            if(checking){
+                bool normal=scoped(a[0],env);
+                return handler("")&&normal;
+            }
+            try{return scoped(a[0],env);}
+            catch(const Error& e){
+                if(!e.code.starts_with("R")) throw;
+                return handler(e.code+" "+e.message);
+            }
+        }else if(op=="together"){
+            if(checking){
+                for(auto& task:a.kids) exec(task,env);
+            }else{
+                if(worker) fail(t,"R309","together bertingkat tidak didukung");
+                vector<future<void>> jobs;
+                for(auto& task:a.kids){
+                    jobs.push_back(async(launch::async,[copy=*this,local=env,node=&task]() mutable {
+                        copy.worker=true;
+                        copy.exec(*node,local);
+                    }));
+                }
+                // Join in source order, even when a task failed.
+                exception_ptr first;
+                for(auto& job:jobs){
+                    try{job.get();}
+                    catch(...){if(!first) first=current_exception();}
+                }
+                if(first) rethrow_exception(first);
             }
         }else if(op=="when"){
             auto test=eval(a[0],env);require(test.type=="Bool",t);
@@ -399,7 +470,11 @@ struct Engine {
                 else if(x.type=="Range"){start=x.items[0].n;limit=x.items[1].n+1;}
                 else limit=x.n;
             }
-            ++loops;
+            struct LoopScope {
+                int& level;
+                explicit LoopScope(int& n):level(n){++level;}
+                ~LoopScope(){--level;}
+            } loopScope(loops);
             for(Wide i=start;i<limit||(!checking&&op=="loop");++i){
                 auto local=env;
                 if(op=="each") bind(local,t,isList(x.type)?(checking?Value(inner(x.type)):x.items[i]):Value("Int",i),true);
@@ -409,7 +484,6 @@ struct Engine {
                 if(!checking) for(auto& [key,b]:env) b=move(local.at(key));
                 if(done) break;
             }
-            --loops;
         }else fail(t,"E010","Pernyataan tidak dikenal");
         return false;
     }
@@ -439,7 +513,7 @@ struct Engine {
             auto s=a.t.s;
             if(!names.insert(s).second||integers.count(s)||primitives.count(s)) fail(a.t,"E102","Nama duplikat");
             if(a.op=="use"){
-                if(s!="file"&&s!="math") fail(a.t,"E101","Modul tidak ditemukan");
+                if(s!="file"&&s!="math"&&s!="string"&&s!="time"&&s!="json"&&s!="http") fail(a.t,"E101","Modul tidak ditemukan");
                 modules.insert(s);
             }else if(a.op=="type") records[s]=&a;
             else {

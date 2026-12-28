@@ -1,0 +1,96 @@
+# Orku 0.1.0-alpha.4-dev
+
+Ekstensi eksperimental ini melengkapi draf Core. Gunakan Linux x86-64. Jalankan `make test` untuk menguji CLI, interpreter, native, dan bootstrap. Perintah `make test-editor` memerlukan Node.js.
+
+| Fitur | check dan run | build dan ir |
+|---|---|---|
+| Pustaka dasar, modul lokal dan paket | Ya | Ya |
+| try, catch, raise, together, http | Ya | E020 |
+
+## Pustaka dasar
+
+Impor setiap modul dengan `use nama`. Coba `./orku run examples/project/main.ork` dan `./orku build examples/project/main.ork -o build/kasir-json`.
+
+| Operasi | Kontrak |
+|---|---|
+| `string.at(s, i)` | String satu karakter Unicode, indeks dari nol. R303 jika di luar batas |
+| `string.trim(s)` | Buang spasi, tab, CR dan LF pada kedua ujung |
+| `string.upper(s)`, `string.lower(s)` | Ubah kapitalisasi ASCII, pertahankan karakter lain |
+| `string.contains(s, bagian)` | Bool, peka huruf besar dan kecil |
+| `math.sign(n)` | Int bernilai -1, 0 atau 1 |
+| `time.now()` | Int, milidetik sejak epoch Unix menurut jam sistem |
+| `file.exists(path)` | Bool, jalur ada menurut pemeriksaan akses OS |
+| `file.create(path, teks)` | Bool, membuat berkas baru dengan izin maksimum 0600. Menolak jalur yang sudah ada. Kegagalan I/O dapat menyisakan berkas parsial |
+| `json.valid(teks)` | Bool, validasi sintaks satu nilai JSON hingga kedalaman 128 |
+| `json.quote(teks)` | Ubah satu String menjadi literal string JSON lengkap dengan tanda kutip |
+
+Gunakan kurawal ganda untuk menulis kurawal harfiah di string Orku. JSON belum memiliki pemetaan otomatis ke record.
+
+## Modul dan paket lokal
+
+`use "harga.ork"` membaca modul relatif terhadap berkas pengimpor. Modul hanya boleh berisi impor, fungsi, dan tipe. Semua definisi masuk ruang nama program yang sama. Pemuatan berulang melalui beberapa modul digabung, siklus dan nama duplikat ditolak. Batas rantai impor 64 berkas. Posisi diagnostik dari modul dapat masih mencantumkan nama berkas utama. REPL hanya menerima impor bawaan.
+
+Contoh membuat proyek baru dari root repo dengan Bash
+
+```sh
+export PATH="$PWD:$PATH"
+mkdir demo
+cd demo
+orku init
+orku add ../examples/project/harga.ork
+orku install
+printf 'use harga\nout subtotal(5000, 4)\n' > main.ork
+orku run main.ork
+orku build main.ork
+./main
+```
+
+`init` membuat `orku.toml`. `add` mendaftarkan jalur relatif terhadap direktori proyek atau jalur absolut. Nama paket mengikuti nama berkas tanpa ekstensi. Manifest mendukung bagian `[dependencies]` dengan satu pasangan `nama = "jalur.ork"` per baris. Gunakan perintah CLI untuk menulisnya.
+
+`install` mengambil ulang isi sumber lokal dan menyimpan salinan persis dalam `orku.lock` di direktori proyek. Simpan berkas utama di sebelah lock. Paket boleh memakai impor bernama yang juga didaftarkan. Impor berbasis jalur di dalam paket belum didukung. Tidak ada unduhan, skrip instalasi, registry, atau resolusi versi. Periksa izin distribusi sebelum membagikan lock karena berisi kode sumber. Gunakan proyek dan sumber tepercaya.
+
+## Penanganan error dan tugas
+
+```ork
+proses(n: Int) -> {
+    when n < 0 {
+        raise "Angka negatif"
+    }
+    out n
+}
+
+try {
+    together {
+        proses(1)
+        proses(-2)
+    }
+} catch pesan {
+    out pesan
+}
+```
+
+`try { ... } catch nama { ... }` menangkap error runtime berkode R. Variabel penangkap bertipe String dan hanya dapat dibaca. `raise ekspresiString` menghasilkan R308. Perubahan nilai lokal dalam blok yang gagal dibatalkan. I/O yang telah berlangsung tetap terjadi. Error statis dan `stop` tidak ditangkap. Di REPL, tulis `} catch nama {` pada satu baris.
+
+`together` menerima 1–16 pernyataan panggilan. Setiap tugas memiliki salinan nilai sendiri dan hasil panggilan diabaikan. Tugas dapat selesai dalam urutan apa pun. Blok menunggu semuanya lalu meneruskan kegagalan pertama menurut urutan sumber. Tidak ada pembatalan otomatis. Tugas bertingkat dan input `ask` di dalam tugas menghasilkan R309. Sinkronkan sendiri akses ke sumber daya eksternal.
+
+## HTTP lokal
+
+Jalankan `./orku run examples/http.ork` lalu segera jalankan `./orku run examples/client.ork` di terminal kedua. Hasilnya `Halo dari Orku!`.
+
+- `http.serve(port, teks)` menunggu satu GET pada 127.0.0.1, mengirim teks UTF-8 untuk semua jalur, menutup koneksi dan mengembalikan Bool.
+- `body := http.get(port, "/") else { stop 1 }` menerima respons HTTP 200 berisi teks UTF-8. Jalur dimulai dengan garis miring. Koneksi ditutup setelah respons.
+- Port 1–65535, isi maksimum 1 MiB, header maksimum 8 KiB, batas tunggu 5 detik per soket. Hanya untuk percobaan lokal. TLS, transfer chunked, routing dan koneksi persisten belum didukung.
+
+## Ekstensi VS Code
+
+Jalankan `make vsix` lalu `code --install-extension build/orku-ng.vsix` atau pilih **Extensions → Install from VSIX**. Buka berkas `.ork`. Ketik `string.` untuk melihat fungsi dan parameter. Ekstensi menyediakan grammar TextMate dan saran berbasis teks untuk nama lokal serta pustaka. Ekstensi ini tidak menjalankan program atau menyediakan server LSP.
+
+## Bootstrap Seed
+
+`bootstrap/seed.ork` adalah penerjemah yang ditulis dalam Orku. Ia membaca `input.ork` dari direktori kerja, lalu mencetak C++20 yang menggunakan `bootstrap/seed.hpp`. Jalankan `python3 tests/bootstrap.py` untuk membangun tiga generasi di direktori sementara.
+
+1. Compiler utama menghasilkan stage 0 berupa ELF native dari Seed.
+2. Stage 0 menerjemahkan Seed ke C++20. g++ membangun stage 1.
+3. Stage 1 menerjemahkan Seed kembali. g++ membangun stage 2. Tes membandingkan ketiga keluaran C++ byte demi byte dan menjalankan program pembanding.
+
+Subset Seed mendukung satu pernyataan per baris, variabel lokal, ekspresi dasar, string tanpa interpolasi, `when`, `loop`, `next`, `break`, `stop`, `out`, `file.read`, `len`, `string.at` dan `string.contains`. Gunakan hanya input tepercaya dalam subset ini. Seed tidak melakukan pemeriksaan tipe lengkap, tidak menerapkan seluruh semantik overflow Orku, dan menghasilkan kode untuk toolchain C++. Compiler utama beserta backend ELF masih C++.

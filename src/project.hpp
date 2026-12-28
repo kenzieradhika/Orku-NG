@@ -1,0 +1,148 @@
+#pragma once
+#include "build.hpp"
+
+namespace project {
+const string header="[dependencies]\n",magic="Orku local packages 1\n";
+inline bool builtin(const string& s){
+    return s=="file"||s=="math"||s=="json"||s=="string"||s=="time"||s=="http";
+}
+inline string read(const fs::path& path){
+    if(!fs::is_regular_file(path)) throw runtime_error("Berkas tidak ditemukan: "+path.string());
+    ifstream input(path,ios::binary);
+    if(!input) throw runtime_error("Gagal membuka "+path.string());
+    return string(istreambuf_iterator<char>(input),{});
+}
+inline void save(const string& path,const string& text,bool replace=false){
+    if(fs::is_symlink(path)) throw runtime_error("Target berupa symlink");
+    Staging stage(".");
+    auto tmp=stage.path/"contents";
+    ofstream out(tmp,ios::binary);
+    out<<text;out.close();
+    if(!out) throw runtime_error("Gagal menulis "+path);
+    if(replace) fs::rename(tmp,path);
+    else fs::create_hard_link(tmp,path);
+}
+inline void validate(const string& key,const string& path){
+    if(key.empty()||!ident(key.front())||words.count(key)||builtin(key)||
+       !all_of(key.begin(),key.end(),[](char c){return ident(c)||digit(c);})||
+       fs::path(path).extension()!=".ork"||path.find_first_of("\"\\\n\r\t")!=string::npos||
+       path.find('\0')!=string::npos||!validUTF(path)) throw runtime_error("Nama atau jalur paket tidak sah");
+}
+inline map<string,string> manifest(){
+    string text=read("orku.toml");
+    if(!text.starts_with(header)) throw runtime_error("Format orku.toml tidak didukung");
+    map<string,string> deps;
+    istringstream lines(text.substr(header.size()));
+    string line;
+    while(getline(lines,line)){
+        if(line.empty()) continue;
+        auto i=line.find(" = \"");
+        if(i==string::npos||line.back()!='"') throw runtime_error("Dependensi tidak sah");
+        string name=line.substr(0,i),path=line.substr(i+4,line.size()-i-5);
+        validate(name,path);
+        if(!deps.emplace(name,path).second) throw runtime_error("Paket duplikat");
+    }
+    return deps;
+}
+inline int command(string cmd,int argc,char** argv){
+    if(cmd=="init"&&argc==2){save("orku.toml",header);return 0;}
+    if(cmd=="add"&&argc==3){
+        string path=argv[2],name=fs::path(path).stem().string();
+        validate(name,path);
+        auto deps=manifest();
+        if(!deps.emplace(name,path).second) throw runtime_error("Paket sudah ada");
+        read(path);
+        string result=header;
+        for(auto& [key,value]:deps) result+=key+" = \""+value+"\"\n";
+        save("orku.toml",result,true);return 0;
+    }
+    if(cmd=="install"&&argc==2){
+        string snapshot=magic;
+        for(auto& [name,path]:manifest()){
+            auto source=read(path);
+            auto root=Parser{lex(source)}.block(true);
+            for(auto& n:root.kids)
+                if((n.op!="use"&&n.op!="type"&&n.op!="fn")||n.t.s.starts_with('"'))
+                    fail(n.t,"E010","Paket hanya boleh berisi impor bernama, fungsi, dan tipe");
+            snapshot+=name+" "+to_string(source.size())+"\n"+source+"\n";
+        }
+        bool exists=fs::exists("orku.lock");
+        if(exists&&!read("orku.lock").starts_with(magic)) throw runtime_error("orku.lock tidak dikenal");
+        save("orku.lock",snapshot,exists);return 0;
+    }
+    throw runtime_error("Gunakan orku init, orku add path/nama.ork, atau orku install");
+}
+
+struct Loader {
+    Node root{"root"};
+    vector<Node> defs;
+    set<string> active,done,imports;
+    map<string,string> packages;
+    fs::path base;
+    bool loaded=false;
+    void loadPackages(Token t){
+        loaded=true;
+        auto path=base/"orku.lock";
+        if(!fs::exists(path)) return;
+        auto data=read(path);
+        if(!data.starts_with(magic)) fail(t,"E010","orku.lock tidak dikenal");
+        size_t pos=magic.size();
+        while(pos<data.size()){
+            auto sep=data.find(' ',pos),end=data.find('\n',pos);
+            size_t size=0;
+            if(end==string::npos||sep>=end) fail(t,"E010","orku.lock rusak");
+            auto r=from_chars(data.data()+sep+1,data.data()+end,size);
+            if(r.ec!=errc()||r.ptr!=data.data()+end||size>=data.size()-end-1||data[end+1+size]!='\n')
+                fail(t,"E010","Ukuran paket tidak sah");
+            packages.emplace(data.substr(pos,sep-pos),data.substr(end+1,size));
+            pos=end+2+size;
+        }
+    }
+    void visit(string id,const string& source,fs::path dir,bool main=false){
+        auto tree=Parser{lex(source)}.block(true);
+        active.insert(id);
+        bool pastImports=false;
+        set<string> seen;
+        for(auto& node:tree.kids){
+            auto t=node.t;
+            if(node.op!="use"){
+                pastImports=true;
+                if(main) continue;
+                if(node.op!="fn"&&node.op!="type") fail(t,"E010","Modul hanya berisi definisi: "+id);
+                defs.push_back(move(node));continue;
+            }
+            if(pastImports) fail(t,"E010","Urutan deklarasi salah");
+            if(!seen.insert(t.s).second) fail(t,"E102","Impor duplikat");
+            if(builtin(t.s)){
+                if(imports.insert(t.s).second) root.kids.push_back(node);
+                continue;
+            }
+            bool local=t.s.starts_with('"');
+            fs::path path;
+            string key="package:"+t.s;
+            if(local){
+                auto rel=fs::path(t.s.substr(1,t.s.size()-2));
+                if(rel.is_absolute()||rel.extension()!=".ork"||t.s.find('\0')!=string::npos)
+                    fail(t,"E010","Gunakan jalur relatif .ork");
+                path=fs::weakly_canonical(dir/rel);key=path.string();
+            }else{
+                if(!loaded) loadPackages(t);
+                if(!packages.count(t.s)) fail(t,"E101","Modul tidak ditemukan "+t.s);
+            }
+            if(done.count(key)) continue;
+            if(active.count(key)||active.size()>=64) fail(t,"E010","Impor siklik atau terlalu dalam: "+key);
+            visit(key,local?read(path):packages.at(t.s),local?path.parent_path():base);
+        }
+        active.erase(id);done.insert(id);
+        if(main){
+            for(auto& d:defs) root.kids.push_back(move(d));
+            for(auto& n:tree.kids) if(n.op!="use") root.kids.push_back(move(n));
+        }
+    }
+    Node load(fs::path path,const string& source){
+        path=fs::weakly_canonical(path);base=path.parent_path();
+        visit(path.string(),source,base,true);
+        return move(root);
+    }
+};
+}

@@ -1,0 +1,1 @@
+subtotal(harga: Int, jumlah: Int): Int -> harga * jumlah

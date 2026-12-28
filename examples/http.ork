@@ -1,0 +1,6 @@
+use http
+
+when not http.serve(8080, "Halo dari Orku!") {
+    out "Port tidak tersedia atau permintaan gagal."
+    stop 1
+}

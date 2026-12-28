@@ -1,0 +1,172 @@
+use file
+use string
+
+// Seed translates a line-oriented subset of Orku into C++20 tokens.
+source := file.read("input.ork")
+source = source + "\n"
+size := len(source)
+letters := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+digits := "0123456789"
+i := 0
+pending := ""
+out "#include \"seed.hpp\""
+out "int main() {{"
+loop {
+    when i >= size {
+        break
+    }
+    ch := string.at(source, i)
+    i = i + 1
+    when ch == " " or ch == "\t" or ch == "\r" {
+        next
+    }
+    when ch == "\n" {
+        out pending + ";"
+        pending = ""
+        next
+    }
+    when ch == "/" and string.at(source, i) == "/" {
+        loop {
+            when string.at(source, i) == "\n" {
+                break
+            }
+            i = i + 1
+        }
+        next
+    }
+    when ch == "\"" {
+        literal := ch
+        loop {
+            c := string.at(source, i)
+            i = i + 1
+            when c == "\n" {
+                stop 2
+            }
+            literal = literal + c
+            when c == "\"" {
+                break
+            }
+            when c == "\\" {
+                literal = literal + string.at(source, i)
+                i = i + 1
+            }
+            when c == "{{" or c == "}}" {
+                when string.at(source, i) != c {
+                    stop 2
+                }
+                i = i + 1
+            }
+        }
+        out literal + "s"
+        next
+    }
+    when string.contains(letters, ch) {
+        word := ch
+        loop {
+            c := string.at(source, i)
+            when not string.contains(letters + digits + ".", c) {
+                break
+            }
+            word = word + c
+            i = i + 1
+        }
+        when word == "use" {
+            loop {
+                when string.at(source, i) == "\n" {
+                    break
+                }
+                i = i + 1
+            }
+            next
+        }
+        when word == "when" {
+            out "if ("
+            next
+        }
+        when word == "loop" {
+            out "while (true"
+            next
+        }
+        when word == "next" {
+            out "continue"
+            next
+        }
+        when word == "stop" {
+            out "return"
+            next
+        }
+        when word == "out" {
+            out "seed_print("
+            pending = ")"
+            next
+        }
+        when word == "string.at" {
+            out "seed_at"
+            next
+        }
+        when word == "string.contains" {
+            out "seed_contains"
+            next
+        }
+        when word == "file.read" {
+            out "seed_read"
+            next
+        }
+        when word == "len" {
+            out "seed_length"
+            next
+        }
+        when word == "break" or word == "and" or word == "or" or word == "not" or word == "true" or word == "false" {
+            out word
+            next
+        }
+        cursor := i
+        loop {
+            c := string.at(source, cursor)
+            when c != " " and c != "\t" {
+                break
+            }
+            cursor = cursor + 1
+        }
+        when string.at(source, cursor) == ":" {
+            out "auto"
+        }
+        out "v_" + word
+        next
+    }
+    when string.contains(digits, ch) {
+        number := ch
+        loop {
+            c := string.at(source, i)
+            when not string.contains(digits, c) {
+                break
+            }
+            number = number + c
+            i = i + 1
+        }
+        out number + "LL"
+        next
+    }
+    when ch == "{{" {
+        out ") {{"
+        next
+    }
+    when ch == "}}" {
+        out "}}"
+        next
+    }
+    when string.contains(":=!<>", ch) and string.at(source, i) == "=" {
+        i = i + 1
+        when ch == ":" {
+            out "="
+            next
+        }
+        out ch + "="
+        next
+    }
+    when not string.contains("(),+-*/%=<>", ch) {
+        stop 2
+    }
+    out ch
+}
+out "}}"
