@@ -38,11 +38,13 @@ pair(a, b) -> {
 lexSource(c, src) -> {
     tail := c
     row := 1
+    rowStart := src
     loop {
         ch := byte(src)
         when ch == 32 or ch == 9 or ch == 13 or ch == 10 {
             when ch == 10 {
                 row = row + 1
+                rowStart = src+1
             }
             src = src + 1
             next
@@ -56,7 +58,9 @@ lexSource(c, src) -> {
             }
             next
         }
-        token := reserve(c, 32)
+        token := reserve(c, 48)
+        store(token+32,rowStart)
+        store(token+40,src)
         store(tail, token)
         tail = token + 16
         store(token + 8, row)
@@ -142,6 +146,7 @@ take(c) -> {
     when load(tok + 16) == 0 {
         abortBuild(c, "unexpected end")
     }
+    store(c+320,tok)
     store(c, load(tok + 16))
     give load(tok)
 }
@@ -767,6 +772,7 @@ compile(c, source) -> {
     lexSource(c, source)
     systemMode := load(c+96)
     when same(peek(c),"use") and same(load(load(load(c)+16)), "system") {
+        when load(c+328) { err(c,"E106") }
         take(c)
         take(c)
         systemMode = 1
@@ -779,7 +785,10 @@ compile(c, source) -> {
     }
     } otherwise {
         exceptionABI(c)
+        id := moduleKey(load(c+56))
+        when id { symbol(c,c+312,id,0,0) }
         coreDefs(c)
+        when load(c+328) and byte(peek(c)) { err(c,"E106") }
     }
     start := here(c)
     // r15 is the original process stack (argc and argv).
@@ -831,8 +840,9 @@ defaultName(path) -> {
 execute(c) -> {
     fd := sys(319,"orku",1,0,0,0,0)
     when fd<0 or not writeBytes(fd,load(c+8),here(c)) { abortBuild(c,"memfd failed") }
-    argv := stack()+24
-    when load(c+288) { argv = stack()+16 }
+    argv := reserve(c,16)
+    store(argv,load(c+56))
+    when load(c+336) { argv = load(c+336) }
     sys(322,fd,"",argv,stack()+16+8*load(stack()),4096,0)
     abortBuild(c,"execveat failed")
 }
@@ -873,19 +883,53 @@ main(args) -> {
         lineText("orku 0.1.0-alpha.4-selfhost")
         give 0
     }
-    when count != 3 and count != 5 and not (count>3 and same(load(args+16),"run")) {
-        lineText("usage: orku build source.ork [-o dest] | check/run/ir source.ork | bootstrap compiler.ork runtime.ork dest")
+    when count<2 { give 2 }
+    command := load(args+16)
+    when same(command,"add") or same(command,"install") or same(command,"pack") or same(command,"list") { give packageCommand(args,command) }
+    when same(command,"fmt") { give fmtCommand(args) }
+    path := 0
+    when count>=3 { path = load(args+24) }
+    when same(command,"new") and count==3 { give projectInit(path) }
+    when same(command,"init") and count==2 { give projectInit(0) }
+    when same(command,"doctor") {
+        lineText("Runtime Orku native Linux x86-64")
+        when not byte(runtimeSource()) { give 2 }
+        give 0
+    }
+    when same(command,"explain") and path {
+        when same(path,"E105") { lineText("E105 siklus impor antar modul") give 0 }
         give 2
     }
-    command := load(args + 16)
-    path := load(args + 24)
-    c := alloc(67108864)
-    store(c + 64, c + 512)
-    store(c + 56, path)
-    s := alloc(1048576)
-    n := readSource(path, s, 1048576)
-    when n < 0 { abortBuild(c, "cannot read source (1 MiB limit)") }
-    when length(s)!=n { s = encodeSource(c,s,n) }
+    when same(command,"test") {
+        when not path { path = "tests" }
+        give runTests(path)
+    }
+    when same(command,"run") and path and same(path,"--profile") {
+        when count==4 { path = load(args+32) } otherwise { path = projectEntry() }
+        give benchmark(path,1)
+    }
+    when same(command,"bench") {
+        when not path { path = projectEntry() }
+        runs := 1
+        when count==5 and same(load(args+32),"--runs") {
+            num := convert(box(3,load(args+40)))
+            when not num { give 2 }
+            runs = val(num)
+        }
+        give benchmark(path,runs)
+    }
+    projectDest := 0
+    when same(command,"build") and count==4 and same(path,"-o") { projectDest = load(args+32) path = projectEntry() count = 3 }
+    stdinMode := 0
+    when same(command,"check") and count==4 and same(path,"--stdin") {
+        stdinMode = 1
+        path = load(args+32)
+        count = 3
+    }
+    when not path { path = projectEntry() count = 3 }
+    c := newCompiler(path)
+    when same(command,"run") and load(args)>2 { store(c+336,args+24) }
+    s := cliSource(c,stdinMode)
     rt := runtimeSource()
     rebuilding := same(command, "bootstrap")
     when rebuilding {
@@ -897,11 +941,17 @@ main(args) -> {
     store(c+96, rebuilding)
     store(c + 88, rt)
     store(c+200,same(command,"ir"))
+    store(c+344,same(command,"lint"))
+    store(c+360,same(command,"debug"))
     compile(c, s)
+    when load(c+344) { give load(c+352) and load(args)>2 }
+    when load(c+360) { execute(c) }
+    when same(command,"doc") { give showDocs(s) }
     when same(command,"run") and count>=3 { execute(c) }
     when same(command,"ir") and count==3 { showIR(c) give 0 }
     when same(command, "check") and count == 3 { give 0 }
     when not rebuilding and not same(command, "build") { give 2 }
+    when projectDest { give writeProgram(c,projectDest) }
     dest := 0
     when count == 5 {
         when not rebuilding and not same(load(args + 32), "-o") { give 2 }

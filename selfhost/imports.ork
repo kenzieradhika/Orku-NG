@@ -1,6 +1,7 @@
 // A signature starts with the result tag, followed by argument tags.
 // Zero denotes polymorphic values. The compiler and runtime share the tags.
 librarySpec(mod) -> {
+    when same(mod,"http") { give "httpAPI get:313 serve:213" }
     when same(mod,"text") or same(mod,"string") {
         give "textAPI trim:33 trimStart:33 trimEnd:33 upper:33 lower:33 normalize:33 words:63 byteLen:13 byteAt:131 at:331 chars:63 lines:63 splitLines:63 slice:3311 split:633 join:363 replace:3333 replaceAll:3333 replaceFirst:3333 repeat:331 contains:233 starts:233 ends:233 equalsIgnoreCase:233 compare:133 indexOf:133 count:133 padStart:3313 padEnd:3313"
     }

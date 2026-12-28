@@ -1,6 +1,6 @@
 # No host compiler, linker or assembler is invoked by the default build.
-COMPILER = selfhost/compiler.ork selfhost/imports.ork selfhost/control.ork selfhost/types.ork selfhost/repl.ork selfhost/core.ork
-RUNTIME = selfhost/runtime.ork selfhost/values.ork selfhost/float.ork selfhost/stdlib.ork selfhost/files.ork selfhost/codecs.ork selfhost/json.ork selfhost/tasks.ork selfhost/session.ork
+COMPILER = selfhost/compiler.ork selfhost/imports.ork selfhost/control.ork selfhost/types.ork selfhost/repl.ork selfhost/project.ork selfhost/devtools.ork selfhost/packages.ork selfhost/core.ork
+RUNTIME = selfhost/runtime.ork selfhost/values.ork selfhost/float.ork selfhost/stdlib.ork selfhost/files.ork selfhost/codecs.ork selfhost/json.ork selfhost/tasks.ork selfhost/session.ork selfhost/http.ork
 SEED = bootstrap/linux-x86_64.gz.b64
 SEED_SHA = add93518b180e60aefe79760c23e2cc54447231af69f831d759138aa15fc0fac
 
@@ -46,6 +46,11 @@ test: orku
 	python3 tests/repl.py
 	python3 tests/core_types.py
 	python3 tests/linguist.py
+	python3 tests/projects.py
+	python3 tests/toolkit.py
+	python3 tests/devtools.py
+	node tests/editor.js
+	python3 tests/lsp.py
 
 # Optional alpha.3 oracle for migration tests only.
 reference:

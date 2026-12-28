@@ -102,3 +102,30 @@ readLineFD(fd) -> {
         when i==65535 { exitProcess(2) }
     }
 }
+debugBreak(line) -> {
+    point := load(33554512)
+    when point and point!=line { give 0 }
+    writeText(2,cat("line ",cat(intText(line),"\n")))
+    give 1
+}
+debugCommand() -> {
+    loop {
+        cmd := readLineFD(0)
+        when not cmd or same(cmd,"c") {
+            when not load(33554512) { store(33554512,-1) }
+            give 0
+        }
+        when same(cmd,"q") { exitProcess(0) }
+        when same(cmd,"s") or same(cmd,"n") { store(33554512,0) give 0 }
+        when prefix(cmd,"b ") {
+            n := convert(box(3,cmd+2))
+            when n and val(n)>0 { store(33554512,val(n)) }
+        }
+        when prefix(cmd,"p ") { give cmd+2 }
+    }
+}
+debugShow(key,name,v) -> {
+    when same(key,name) {
+        writeText(2,cat(name,cat(" : ",cat(valueName(load(v)),cat(" = ",cat(displayValue(v,0),"\n"))))))
+    }
+}

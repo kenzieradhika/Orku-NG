@@ -1,0 +1,8 @@
+use "harga.ork"
+use string
+use json
+
+nama := string.trim("  Buku  ")
+total := subtotal(5000, 4)
+label := json.quote(nama)
+out "{{\"produk\":{label},\"total\":{total}}}"

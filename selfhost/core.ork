@@ -75,8 +75,19 @@ err(c, code) -> {
     writeText(2,"  ")
     writeText(2,load(c+56))
     writeText(2,":")
-    writeNumber(2,load(load(c)+8))
-    writeText(2,":1  Orku Core\n")
+    tok := load(c)
+    when same(code,"E101") and load(c+320) { tok = load(c+320) }
+    writeNumber(2,load(tok+8))
+    writeText(2,":")
+    col := 1
+    p := load(tok+32)
+    loop {
+        when p>=load(tok+40) { break }
+        p = charNext(p)
+        col = col+1
+    }
+    writeNumber(2,col)
+    writeText(2,"  Orku Core\n")
     exitProcess(2)
 }
 push(c) -> { emit(c,80) }
@@ -621,16 +632,17 @@ setCore(c) -> {
 }
 coreStmt(c) -> {
     statementRow := load(load(c)+8)
+    when load(c+344) { lintToken(c) }
+    when load(c+360) { debugPoint(c,statementRow) }
     closed := lowerStmt(c,statementRow)
+    when load(c+344) and closed and byte(peek(c)) and not same(peek(c),"}") { lintWarning(c,"W103") }
     when byte(peek(c)) and not same(peek(c),"}") and load(load(c)+8)==statementRow {
         err(c,"E010")
     }
     give closed
 }
 lowerStmt(c,statementRow) -> {
-    arg(c,load(load(c)+8))
-    arg(c,33554456)
-    callUser(c,"storeValue",2)
+    sourceLocation(c,statementRow)
     when eat(c,"together") { give lowerTogether(c) }
     when eat(c,"try") { give lowerTry(c) }
     when eat(c,"raise") {
@@ -763,6 +775,7 @@ coreFunction(c) -> {
     symbol(c,c+32,fnName,start,count)
     symbol(c,c+120,name,fnName,result)
     need(c,"->")
+    sourceLocation(c,load(load(c)+8))
     when same(peek(c),"{") {
         done := coreBody(c)
         when result and not done { err(c,"E203") }
@@ -779,7 +792,7 @@ coreFunction(c) -> {
 coreDefs(c) -> {
     loop {
         when eat(c,"use") {
-            registerLibrary(c,identifier(c))
+            importModule(c)
             next
         }
         when eat(c,"enum") { enumDef(c) next }

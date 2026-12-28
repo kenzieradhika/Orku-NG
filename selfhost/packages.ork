@@ -1,0 +1,159 @@
+validName(s) -> {
+    when not letter(byte(s)) { give 0 }
+    loop {
+        when not byte(s) { give 1 }
+        when not letter(byte(s)) and not isDigit(byte(s)) { give 0 }
+        s = s+1
+    }
+}
+packageKey(spec) -> {
+    p := lastPart(spec,64)
+    when p==spec { give 0 }
+    key := span(spec,p-1)
+    when not validName(key) or librarySpec(key) { give 0 }
+    i := 0
+    loop {
+        when not isDigit(byte(p)) or (byte(p)==48 and isDigit(byte(p+1))) { give 0 }
+        loop { when not isDigit(byte(p)) { break } p = p+1 }
+        i = i+1
+        when i==3 {
+            when byte(p) { give 0 }
+            give key
+        }
+        when byte(p)!=46 { give 0 }
+        p = p+1
+    }
+}
+stem(path) -> {
+    s := lastPart(path,47)
+    n := length(s)
+    when n<=4 or not same(s+n-4,".ork") { give "" }
+    give span(s,s+n-4)
+}
+readPackage(path) -> {
+    st := pool(144)
+    when sys(6,path,st,0,0,0,0)!=0 or fileMode(st)!=8 { exitProcess(2) }
+    v := fileValue(box(3,path))
+    when not v or length(val(v))!=load(st+48) { exitProcess(2) }
+    give val(v)
+}
+verifyPackage(path) -> {
+    src := readPackage(path)
+    pid := sys(57,0,0,0,0,0,0)
+    when not pid {
+        c := newCompiler(path)
+        store(c+328,1)
+        compile(c,src)
+        exitProcess(0)
+    }
+    when childStatus(pid,0) { exitProcess(2) }
+    give src
+}
+updateText(path,content) -> {
+    temp := cat(path,".orku-update")
+    when not saveFile(temp,content,128) { give 2 }
+    when sys(82,temp,path,0,0,0,0)==0 { give 0 }
+    sys(87,temp,0,0,0,0,0)
+    give 2
+}
+packageCommand(args,cmd) -> {
+    count := load(args)
+    when same(cmd,"list") {
+        when count!=4 or not same(load(args+24),"--registry") { give 2 }
+        dir := load(args+32)
+        names := fileAPI(box(3,dir),0,0,"listDir","63")
+        when not names { give 2 }
+        i := 0
+        st := pool(144)
+        loop {
+            when i>=load(val(names)) { give 0 }
+            name := val(listAt(names,i))
+            spec := stem(name)
+            when packageKey(spec) and sys(6,joinPath(dir,name),st,0,0,0,0)==0 and fileMode(st)==8 { lineText(spec) }
+            i = i+1
+        }
+    }
+    when same(cmd,"pack") {
+        when count!=6 or not same(load(args+40),"--registry") { give 2 }
+        path := load(args+24)
+        spec := cat(stem(path),cat("@",load(args+32)))
+        when not packageKey(spec) { give 2 }
+        output := joinPath(load(args+48),cat(spec,".ork"))
+        when not saveFile(output,verifyPackage(path),128) { give 2 }
+        lineText(spec)
+        give 0
+    }
+    doc := readPackage("orku.toml")
+    section := 0
+    lock := "Orku local packages 1\n"
+    lines := splitText(doc,"","lines")
+    i := 0
+    deps := pool(8)
+    loop {
+        when i>=load(val(lines)) { break }
+        line := val(listAt(lines,i))
+        i = i+1
+        when same(line,"[dependencies]") { section = 1 next }
+        when not section or not byte(line) { next }
+        p := lastPart(line,61)
+        when p<=line+1 or not prefix(p," \"") or length(p)<4 or byte(p+length(p)-1)!=34 { give 2 }
+        key := span(line,p-2)
+        when not validName(key) or findSymbol(load(deps),key) { give 2 }
+        item := pool(16)
+        store(item,key)
+        store(item+8,load(deps))
+        store(deps,item)
+        when same(cmd,"install") {
+            source := verifyPackage(span(p+2,p+length(p)-1))
+            lock = cat(lock,cat(key,cat(" ",cat(intText(length(source)),cat("\n",cat(source,"\n"))))))
+        }
+    }
+    when same(cmd,"install") {
+        when count!=2 or (fileExists("orku.lock") and not prefix(readPackage("orku.lock"),"Orku local packages 1\n")) { give 2 }
+        give updateText("orku.lock",lock)
+    }
+    when count!=3 and count!=5 { give 2 }
+    path := load(args+24)
+    name := stem(path)
+    when count==5 {
+        when not same(load(args+32),"--registry") { give 2 }
+        name = packageKey(path)
+        path = joinPath(load(args+40),cat(path,".ork"))
+    }
+    when not name or not validName(name) or librarySpec(name) or findSymbol(load(deps),name) { give 2 }
+    q := path
+    loop {
+        when not byte(q) { break }
+        when byte(q)<32 or byte(q)==34 or byte(q)==92 { give 2 }
+        q = q+1
+    }
+    verifyPackage(path)
+    when not section { doc = cat(doc,"\n[dependencies]\n") }
+    give updateText("orku.toml",cat(doc,cat(name,cat(" = \"",cat(path,"\"\n")))))
+}
+lockedModule(c,name) -> {
+    when not fileExists("orku.lock") { err(c,"E101") }
+    data := readPackage("orku.lock")
+    magic := "Orku local packages 1\n"
+    when not prefix(data,magic) { err(c,"E010") }
+    p := data+length(magic)
+    end := data+length(data)
+    loop {
+        when p>=end { err(c,"E101") }
+        start := p
+        loop { when p>=end { err(c,"E010") } when byte(p)==32 { break } p = p+1 }
+        key := span(start,p)
+        p = p+1
+        size := 0
+        loop {
+            when not isDigit(byte(p)) { break }
+            size = size*10+byte(p)-48
+            when size>1048576 { err(c,"E010") }
+            p = p+1
+        }
+        when byte(p)!=10 or p+size+1>=end or byte(p+size+1)!=10 { err(c,"E010") }
+        p = p+1
+        when same(key,name) { give span(p,p+size) }
+        p = p+size+1
+    }
+}

@@ -1,0 +1,14 @@
+lapor(nama: String) -> {
+    wait 50ms
+    out "Selesai {nama}"
+}
+
+try {
+    together {
+        lapor("stok")
+        lapor("harga")
+    }
+    raise "Contoh kegagalan setelah tugas selesai"
+} catch pesan {
+    out pesan
+}

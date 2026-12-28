@@ -1,0 +1,163 @@
+// Local source modules share definitions. Use device/inode identity so
+// alternate spellings and symlinks cannot evade cycle detection.
+moduleKey(path) -> {
+    st := pool(144)
+    when sys(4,path,st,0,0,0,0)!=0 or fileMode(st)!=8 { give 0 }
+    give cat(intText(load(st)),cat("/",intText(load(st+8))))
+}
+importFile(c,path,locked) -> {
+    id := path
+    when not locked { id = moduleKey(path) }
+    when not id { err(c,"E101") }
+    known := findSymbol(load(c+312),id)
+    when known {
+        when not load(known+16) { err(c,"E105 siklus impor siklik") }
+        give 0
+    }
+    deeper(c)
+    node := symbol(c,c+312,id,0,0)
+    src := 0
+    when locked { src = box(3,lockedModule(c,path)) } otherwise { src = fileValue(box(3,path)) }
+    when not src { err(c,"E101") }
+    previous := load(c+56)
+    priorMode := load(c+328)
+    store(c+328,locked)
+    tokens := load(c)
+    libs := load(c+232)
+    store(c+56,path)
+    lexSource(c,val(src))
+    coreDefs(c)
+    when byte(peek(c)) { err(c,"E106 E010") }
+    store(c,tokens)
+    store(c+56,previous)
+    store(c+328,priorMode)
+    store(c+232,libs)
+    store(node+16,1)
+    shallower(c)
+}
+importModule(c) -> {
+    when kindAt(c)==3 {
+        s := take(c)
+        path := span(s+1,s+length(s)-1)
+        when byte(path)==47 { err(c,"E101") }
+        when load(c+328) { err(c,"E106") }
+        importFile(c,joinPath(dirName(load(c+56)),path),0)
+        give 0
+    }
+    mod := identifier(c)
+    when librarySpec(mod) { registerLibrary(c,mod) } otherwise {
+        importFile(c,mod,1)
+    }
+}
+sourceLocation(c,line) -> {
+    raw(c,load(c+56))
+    push(c)
+    arg(c,33554448)
+    callUser(c,"storeValue",2)
+    arg(c,line)
+    arg(c,33554456)
+    callUser(c,"storeValue",2)
+}
+fileExists(path) -> { give sys(21,path,0,0,0,0,0)==0 }
+projectInit(name) -> {
+    when name {
+        when sys(83,name,493,0,0,0,0)!=0 or sys(80,name,0,0,0,0,0)!=0 { give 2 }
+    }
+    when not saveFile("orku.toml","entry = \"main.ork\"\n",128) { give 2 }
+    when not fileExists("main.ork") and not saveFile("main.ork","out \"Halo dari Orku!\"\n",128) { give 2 }
+    give 0
+}
+projectEntry() -> {
+    when not fileExists("orku.toml") { give "main.ork" }
+    doc := fileValue(box(3,"orku.toml"))
+    when not doc { exitProcess(2) }
+    p := val(doc)
+    loop {
+        p = jsonSpace(p)
+        when not byte(p) { give "main.ork" }
+        when prefix(p,"entry") {
+            p = jsonSpace(p+5)
+            when byte(p)!=61 { exitProcess(2) }
+            p = jsonSpace(p+1)
+            when byte(p)!=34 { exitProcess(2) }
+            p = p+1
+            q := p
+            loop {
+                when byte(q)==34 { break }
+                when byte(q)<32 or prefix(q,"..") { exitProcess(2) }
+                q = q+1
+            }
+            when q==p or byte(p)==47 { exitProcess(2) }
+            give span(p,q)
+        }
+        loop { when not byte(p) or byte(p)==10 { break } p = p+1 }
+    }
+}
+newCompiler(path) -> {
+    c := alloc(67108864)
+    store(c+64,c+512)
+    store(c+56,path)
+    store(c+88,runtimeSource())
+    give c
+}
+cliSource(c,stdinMode) -> {
+    s := alloc(1048576)
+    n := 0
+    when stdinMode {
+        loop {
+            r := sys(0,0,s+n,1048576-n,0,0,0)
+            when r<0 { exitProcess(2) }
+            when not r { break }
+            n = n+r
+            when n>=1048576 { exitProcess(2) }
+        }
+    } otherwise { n = readSource(load(c+56),s,1048576) }
+    when n<0 { abortBuild(c,"cannot read source (1 MiB limit)") }
+    when length(s)!=n { give encodeSource(c,s,n) }
+    give s
+}
+runFile(path,usage) -> {
+    pid := sys(57,0,0,0,0,0,0)
+    when not pid {
+        c := newCompiler(path)
+        compile(c,cliSource(c,0))
+        execute(c)
+    }
+    give childStatus(pid,usage)
+}
+runTests(dir) -> {
+    files := fileAPI(box(3,dir),0,0,"walk","63")
+    when not files { give 2 }
+    i := 0
+    passed := 0
+    total := 0
+    loop {
+        when i>=load(val(files)) { break }
+        file := val(listAt(files,i))
+        i = i+1
+        when length(file)<9 or not same(file+length(file)-9,"_test.ork") { next }
+        lineText(file)
+        total = total+1
+        when not runFile(file,0) { passed = passed+1 }
+    }
+    when not total { give 2 }
+    lineText(cat(intText(passed),cat("/",cat(intText(total)," lulus"))))
+    give passed!=total
+}
+benchmark(path,runs) -> {
+    when runs<1 or runs>1000 { give 2 }
+    usage := pool(144)
+    start := val(timeAPI(0,0,0,"monotonic","1"))
+    i := 0
+    loop {
+        when i>=runs { break }
+        status := runFile(path,usage)
+        when status { give status }
+        i = i+1
+    }
+    elapsed := val(timeAPI(0,0,0,"monotonic","1"))-start
+    lineText(cat("run x",cat(intText(runs),cat(" (ms) ",intText(elapsed)))))
+    writeText(2,cat("Execution (ms) ",cat(intText(elapsed),"\n")))
+    writeText(2,cat("Peak RSS (KiB) ",cat(intText(load(usage+32)),"\n")))
+    give 0
+}

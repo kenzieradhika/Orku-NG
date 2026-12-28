@@ -1,0 +1,158 @@
+// Format from token boundaries. Retain comments and original string bytes.
+spaceBetween(prev,cur) -> {
+    when not prev { give 0 }
+    when same(cur,")") or same(cur,"]") or same(cur,",") or same(cur,":") or same(cur,".") { give 0 }
+    when same(prev,"(") or same(prev,"[") or same(prev,".") { give 0 }
+    when same(cur,"(") or same(cur,"[") {
+        when letter(byte(prev)) and not same(prev,"out") and not same(prev,"give") and not same(prev,"when") { give 0 }
+        when same(prev,"]") or same(prev,")") { give 0 }
+    }
+    when same(prev,"{") and same(cur,"}") { give 0 }
+    give 1
+}
+formatSource(c,s) -> {
+    lexSource(c,s)
+    buf := reserve(c,16777217)
+    q := buf
+    depth := 0
+    loop {
+        when not byte(s) { give buf }
+        end := s
+        loop { when not byte(end) or byte(end)==10 { break } end = end+1 }
+        limit := end
+        loop { when limit<=s or not white(byte(limit-1)) { break } limit = limit-1 }
+        prev := 0
+        indent := depth
+        when same(peek(c),"}") and load(load(c)+40)<end { indent = indent-1 }
+        when limit>s {
+            when q-buf+indent*4>16777216 { exitProcess(2) }
+            loop {
+                when indent<=0 { break }
+                q = moveBytes(q,"    ",4)
+                indent = indent-1
+            }
+        }
+        loop {
+            when not byte(peek(c)) or load(load(c)+40)>=end { break }
+            s = load(load(c)+40)
+            t := take(c)
+            when q-buf+length(t)+2>=16777216 { exitProcess(2) }
+            when spaceBetween(prev,t) { poke(q,32) q = q+1 }
+            q = moveBytes(q,t,length(t))
+            when same(t,"{") { depth = depth+1 }
+            when same(t,"}") { depth = depth-1 }
+            prev = t
+            s = s+length(t)
+        }
+        gap := s
+        loop { when s>=limit or not white(byte(s)) { break } s = s+1 }
+        when q-buf+limit-gap+3>=16777216 { exitProcess(2) }
+        when s<limit {
+            when prev {
+                when gap==s { poke(q,32) q = q+1 } otherwise { q = moveBytes(q,gap,s-gap) }
+            }
+            q = moveBytes(q,s,limit-s)
+        }
+        poke(q,10)
+        q = q+1
+        s = end
+        when byte(s) { s = s+1 }
+    }
+}
+fmtCommand(args) -> {
+    path := 0
+    check := 0
+    write := 0
+    i := 2
+    loop {
+        when i>=load(args) { break }
+        flag := load(args+8+i*8)
+        when same(flag,"--check") { check = 1 } otherwise {
+            when same(flag,"--write") { write = 1 } otherwise {
+                when path { give 2 }
+                path = flag
+            }
+        }
+        i = i+1
+    }
+    when not path { path = projectEntry() write = 1 }
+    c := newCompiler(path)
+    s := cliSource(c,same(path,"-"))
+    result := formatSource(c,s)
+    when check { give not same(s,result) }
+    when not write { writeText(1,result) give 0 }
+    st := pool(144)
+    when sys(6,path,st,0,0,0,0)!=0 or fileMode(st)!=8 { give 2 }
+    when same(s,result) { give 0 }
+    temp := cat(path,".orku-format")
+    fd := sys(2,temp,193,384,0,0,0)
+    when fd<0 { give 2 }
+    ok := writeText(fd,result) and sys(91,fd,load(st+24)%512,0,0,0,0)==0
+    when sys(3,fd,0,0,0,0,0)!=0 { ok = 0 }
+    original := fileValue(box(3,path))
+    when ok and original and same(val(original),s) and sys(82,temp,path,0,0,0,0)==0 { give 0 }
+    sys(87,temp,0,0,0,0,0)
+    give 2
+}
+lintWarning(c,code) -> {
+    store(c+352,1)
+    writeText(2,code)
+    writeText(2,"  ")
+    writeText(2,load(c+56))
+    writeText(2,":")
+    writeNumber(2,load(load(c)+8))
+    writeText(2,"\n")
+}
+lintToken(c) -> {
+    t := peek(c)
+    p := load(load(c)+16)
+    when not p or not load(p+16) { give 0 }
+    b := load(p)
+    d := load(load(p+16))
+    when same(b,"=") and same(t,d) {
+        tail := load(load(p+16)+16)
+        when not tail or same(load(tail),"}") or load(tail+8)>load(p+8) { lintWarning(c,"W101") }
+    }
+    when same(t,"when") and (same(b,"true") or same(b,"false")) and same(d,"{") { lintWarning(c,"W102") }
+}
+showDocs(s) -> {
+    loop {
+        when not byte(s) { give 0 }
+        e := s
+        loop { when not byte(e) or byte(e)==10 { break } e = e+1 }
+        when prefix(s,"///") { lineText(span(s+3,e)) } otherwise {
+            p := s
+            loop {
+                when p>=e or byte(p)==34 or prefix(p,"//") { break }
+                when prefix(p,"->") { lineText(span(s,p)) break }
+                p = p+1
+            }
+        }
+        s = e
+        when byte(s) { s = s+1 }
+    }
+}
+debugPoint(c,line) -> {
+    arg(c,line)
+    callUser(c,"debugBreak",1)
+    skip := conditional(c,132)
+    again := here(c)
+    callUser(c,"debugCommand",0)
+    done := conditional(c,132)
+    key := local(c)
+    e := load(c+24)
+    loop {
+        when not e { break }
+        reload(c,key)
+        push(c)
+        raw(c,load(e))
+        push(c)
+        reload(c,load(e+16))
+        push(c)
+        callUser(c,"debugShow",3)
+        e = load(e+8)
+    }
+    resolve(c,jump(c),again)
+    resolve(c,skip,here(c))
+    resolve(c,done,here(c))
+}

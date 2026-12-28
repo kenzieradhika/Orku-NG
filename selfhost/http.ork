@@ -1,0 +1,105 @@
+// Bounded HTTP/1.x loopback sockets. No redirects or chunked encoding.
+netClose(fd) -> { when fd>=0 { sys(3,fd,0,0,0,0,0) } }
+netTimeout(fd) -> {
+    tv := pool(16)
+    store(tv,5)
+    sys(54,fd,1,20,tv,16,0)
+    sys(54,fd,1,21,tv,16,0)
+}
+localSocket(port,server) -> {
+    when port<=0 or port>65535 { give -1 }
+    addr := pool(16)
+    poke(addr,2)
+    poke(addr+2,port/256)
+    poke(addr+3,port%256)
+    poke(addr+4,127)
+    poke(addr+7,1)
+    fd := sys(41,2,524289,0,0,0,0)
+    when fd<0 { give -1 }
+    netTimeout(fd)
+    when server {
+        enabled := pool(8)
+        store(enabled,1)
+        sys(54,fd,1,2,enabled,4,0)
+        when sys(49,fd,addr,16,0,0,0)==0 and sys(50,fd,16,0,0,0,0)==0 { give fd }
+    } otherwise {
+        when sys(42,fd,addr,16,0,0,0)==0 { give fd }
+    }
+    netClose(fd)
+    give -1
+}
+netSend(fd,s,n) -> {
+    loop {
+        when n<=0 { give 1 }
+        k := sys(44,fd,s,n,16384,0,0)
+        when k<=0 { give 0 }
+        s = s+k
+        n = n-k
+    }
+}
+findText(s,needle) -> {
+    loop {
+        when prefix(s,needle) { give s }
+        when not byte(s) { give 0 }
+        s = s+1
+    }
+}
+netHeaders(fd) -> {
+    buf := pool(8193)
+    i := 0
+    loop {
+        when i>=8192 or sys(0,fd,buf+i,1,0,0,0)!=1 or not byte(buf+i) { give 0 }
+        i = i+1
+        when i>=4 and prefix(buf+i-4,"\r\n\r\n") { give buf }
+    }
+}
+httpClient(port,path) -> {
+    when byte(path)!=47 or length(path)>4096 { give 0 }
+    p := path
+    loop {
+        when not byte(p) { break }
+        when byte(p)<=32 or byte(p)>=127 { give 0 }
+        p = p+1
+    }
+    fd := localSocket(port,0)
+    when fd<0 { give 0 }
+    request := cat("GET ",cat(path,cat(" HTTP/1.0\r\nHost: 127.0.0.1:",cat(intText(port),"\r\nConnection: close\r\n\r\n"))))
+    when not netSend(fd,request,length(request)) { netClose(fd) give 0 }
+    head := netHeaders(fd)
+    when not head or not (prefix(head,"HTTP/1.0 200 ") or prefix(head,"HTTP/1.1 200 ")) { netClose(fd) give 0 }
+    head = changeCase(head,0)
+    when findText(head,"\r\ntransfer-encoding:") { netClose(fd) give 0 }
+    data := pool(1048577)
+    n := 0
+    loop {
+        k := sys(0,fd,data+n,1048577-n,0,0,0)
+        when k<0 or n+k>1048576 { netClose(fd) give 0 }
+        when not k { break }
+        n = n+k
+    }
+    netClose(fd)
+    size := findText(head,"\r\ncontent-length:")
+    when size {
+        start := jsonSpace(size+17)
+        when not prefix(start,cat(intText(n),"\r\n")) or findText(start,"\r\ncontent-length:") { give 0 }
+    }
+    when length(data)!=n { give 0 }
+    give box(3,data)
+}
+httpAPI(a,b,d,m,sig) -> {
+    checkArgs(a,b,d,sig)
+    when same(m,"get") { give httpClient(val(a),val(b)) }
+    body := val(b)
+    when length(body)>1048576 { give asBool(0) }
+    fd := localSocket(val(a),1)
+    when fd<0 { give asBool(0) }
+    peer := sys(43,fd,0,0,0,0,0)
+    netClose(fd)
+    when peer<0 { give asBool(0) }
+    netTimeout(peer)
+    head := netHeaders(peer)
+    response := cat("HTTP/1.0 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ",cat(intText(length(body)),cat("\r\nConnection: close\r\n\r\n",body)))
+    ok := head and prefix(head,"GET ") and netSend(peer,response,length(response))
+    netClose(peer)
+    give asBool(ok)
+}
