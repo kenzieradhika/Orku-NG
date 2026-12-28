@@ -102,6 +102,75 @@ b := time.monotonic()
 when a > 0 and b >= 0 { out "ok" } otherwise { out "bad" }''', 'ok\n')
 add('str-bad-arg', 'out str([1])', '', 2, 'E200')
 add('time-no-import', 'out time.now()', '', 2, 'E101')
+add('list-ops', '''use list
+xs := list.append([1, 2], 3)
+ys := list.reverse(xs)
+out ys[0]
+mid := list.slice(xs, 1, 3) else {
+    stop 1
+}
+out len(mid)
+out list.sortInt([3, 1, 2])[0]
+out list.sortString(["b", "a", "c"])[0]
+out list.contains(xs, 2)
+out list.contains(xs, 9)
+part := list.slice(xs, 0, 9) else {
+    out "slice gagal"
+    stop 0
+}
+out len(part)''', '3\n2\n1\na\ntrue\nfalse\nslice gagal\n')
+add('list-slice-bad', '''use list
+xs := list.slice([1, 2], 2, 1)
+out len(xs)''', '', 1, 'R306')
+add('path-ops', '''use path
+out path.join("a/", "/b")
+out path.join("", "b")
+out path.dirname("a/b/c.txt")
+out path.dirname("file")
+out path.basename("a/b/c.txt")
+out path.ext("a/b/c.txt")
+out path.ext("a/b/.hidden")
+out path.isAbs("/a")
+out path.isAbs("a")''', 'a/b\nb\na/b\n.\nc.txt\n.txt\n\ntrue\nfalse\n')
+add('hex-ops', '''use hex
+out hex.encode("hi")
+out hex.encode("世界")
+s := hex.decode("6869") else {
+    out "decode gagal"
+    stop 1
+}
+out s
+w := hex.decode("e4b896e7958c") else {
+    stop 2
+}
+out w
+bad := hex.decode("6") else {
+    out "hex gagal"
+    stop 0
+}
+out "unreachable"''', '6869\ne4b896e7958c\nhi\n世界\nhex gagal\n')
+add('hex-decode-bad', 'use hex\nx := hex.decode("zz")\nout x', '', 1, 'R306')
+add('file-remove', '''use file
+ok := file.write("hapus.txt", "x") else {
+    stop 1
+}
+when file.exists("hapus.txt") { out "ada" } otherwise { out "tidak" }
+ok = file.remove("hapus.txt") else {
+    stop 2
+}
+out file.exists("hapus.txt")''', 'ada\nfalse\n')
+add('os-cwd', '''use os
+p := os.cwd() else {
+    out "cwd gagal"
+    stop 1
+}
+when len(p) > 0 { out "ok" } otherwise { out "bad" }''', 'ok\n')
+add('os-env-missing', '''use os
+v := os.env("ORKU_MISSING_ENV_XYZ") else {
+    out "tidak ada"
+    stop 0
+}
+out v''', 'tidak ada\n')
 
 if __name__ == "__main__":
     results = [test(c, m) for c in cases for m in ('check', 'run')]

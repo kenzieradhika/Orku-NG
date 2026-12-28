@@ -409,11 +409,196 @@ static V timeValue(int clock,D* d){
     if(ms>=(UI(1)<<63)) error(d,"R302","Waktu di luar jangkauan");
     return scalar(U(ms));
 }
+static V listCopy(Block* a){
+    U n=a->size;V v=scalar(0,List);v.heap=block(sizeof(Entry)*n);v.heap->size=n;
+    for(U i=0;i<n;i++){
+        auto& e=entries(v.heap)[i];e.key=i;e.value=entries(a)[i].value;retain(e.value);
+    }
+    return v;
+}
+static V listReverse(Block* a){
+    U n=a->size;V v=scalar(0,List);v.heap=block(sizeof(Entry)*n);v.heap->size=n;
+    for(U i=0;i<n;i++){
+        auto& e=entries(v.heap)[i];e.key=i;e.value=entries(a)[n-1-i].value;retain(e.value);
+    }
+    return v;
+}
+static V listAppend(Block* a,V item){
+    U n=a->size;V v=scalar(0,List);v.heap=block(sizeof(Entry)*(n+1));v.heap->size=n+1;
+    for(U i=0;i<n;i++){
+        auto& e=entries(v.heap)[i];e.key=i;e.value=entries(a)[i].value;retain(e.value);
+    }
+    auto& e=entries(v.heap)[n];e.key=n;e.value=item;retain(e.value);
+    return v;
+}
+static V listSlice(Block* a,V start,V end){
+    U n=a->size;long lo=long(start.bits),hi=long(end.bits);
+    if(lo<0||hi<lo||hi>long(n)) return failedKind(List);
+    U count=U(hi-lo);
+    V v=scalar(0,List);v.heap=block(sizeof(Entry)*count);v.heap->size=count;
+    for(U i=0;i<count;i++){
+        auto& e=entries(v.heap)[i];e.key=i;e.value=entries(a)[U(lo)+i].value;retain(e.value);
+    }
+    return v;
+}
+static V listSortInt(Block* a){
+    V v=listCopy(a);U n=v.heap->size;Entry* es=entries(v.heap);
+    for(U i=1;i<n;i++){
+        Entry key=es[i];U j=i;
+        while(j>0&&integer(es[j-1].value)>integer(key.value)){es[j]=es[j-1];--j;}
+        es[j]=key;
+    }
+    return v;
+}
+static int textOrder(V a,V b){
+    Block* x=a.heap;Block* y=b.heap;
+    U n=x->size<y->size?x->size:y->size;
+    const char* p=data(x);const char* q=data(y);
+    for(U i=0;i<n;i++){
+        if(p[i]!=q[i]) return (unsigned char)p[i]<(unsigned char)q[i]?-1:1;
+    }
+    return x->size==y->size?0:x->size<y->size?-1:1;
+}
+static V listSortString(Block* a){
+    V v=listCopy(a);U n=v.heap->size;Entry* es=entries(v.heap);
+    for(U i=1;i<n;i++){
+        Entry key=es[i];U j=i;
+        while(j>0&&textOrder(es[j-1].value,key.value)>0){es[j]=es[j-1];--j;}
+        es[j]=key;
+    }
+    return v;
+}
+static bool valueEqual(V a,V b){
+    if(a.kind==String)
+        return a.heap->size==b.heap->size&&matchAt(data(a.heap),data(b.heap),a.heap->size);
+    if(a.kind==Float) return real(a)==real(b);
+    return integer(a)==integer(b);
+}
+static V joinPath(Block* a,Block* b){
+    const char* x=data(a);const char* y=data(b);U xn=a->size,yn=b->size;
+    if(!xn) return text(y,yn);
+    if(!yn) return text(x,xn);
+    bool xs=x[xn-1]=='/',ys=y[0]=='/';
+    U skip=(xs&&ys)?1:0,sep=(!xs&&!ys)?1:0;
+    U outN=xn+sep+(yn-skip);
+    V v=scalar(0,String);v.heap=block(outN+1);v.heap->size=outN;
+    char* dst=data(v.heap);U pos=0;
+    bytes(dst,x,xn);pos=xn;
+    if(sep) dst[pos++]='/';
+    bytes(dst+pos,y+skip,yn-skip);
+    return v;
+}
+static V dirnamePath(Block* a){
+    const char* s=data(a);U n=a->size,p=n;
+    while(p>0&&s[p-1]!='/') --p;
+    if(p==0) return text(".",1);
+    if(p==1) return text("/",1);
+    return text(s,p-1);
+}
+static V basenamePath(Block* a){
+    const char* s=data(a);U n=a->size,p=n;
+    while(p>0&&s[p-1]!='/') --p;
+    return text(s+p,n-p);
+}
+static V extPath(Block* a){
+    const char* s=data(a);U n=a->size,base=0,dot=n;
+    for(U i=0;i<n;i++) if(s[i]=='/') base=i+1;
+    for(U i=n;i>base;i--) if(s[i-1]=='.'){dot=i-1;break;}
+    if(dot==n||dot==base) return text("",0);
+    return text(s+dot,n-dot);
+}
+static V envValue(Block* name){
+    U nl=name->size;
+    if(!nl||hasNul(name)) return failedKind(String);
+    const char* n=data(name);
+    for(U i=0;i<nl;i++) if(n[i]=='=') return failedKind(String);
+    long fd=sys(2,long("/proc/self/environ"),0);
+    if(fd<0) return failedKind(String);
+    V content=scalar(0,String);
+    Block* b=block(8192);content.heap=b;
+    bool bad=false;
+    while(true){
+        if(b->size==b->capacity){
+            auto next=block(2*b->capacity);
+            bytes(data(next),data(b),b->size);next->size=b->size;
+            sys(11,long(b),sizeof(Block)+b->capacity);
+            b=next;content.heap=b;
+        }
+        long r=sys(0,fd,long(data(b)+b->size),b->capacity-b->size);
+        if(r==-4) continue;
+        if(r<0){bad=true;break;}
+        if(r==0) break;
+        b->size+=U(r);
+    }
+    sys(3,fd);
+    if(bad){release(content);return failedKind(String);}
+    const char* s=data(b);U total=b->size,pos=0;
+    V result=failedKind(String);
+    while(pos<total){
+        U end=pos;
+        while(end<total&&s[end]) ++end;
+        if(end-pos>nl&&matchAt(s+pos,n,nl)&&s[pos+nl]=='='){
+            const char* val=s+pos+nl+1;U vlen=end-(pos+nl+1);
+            if(utf8(val,vlen)) result=text(val,vlen);
+            break;
+        }
+        pos=end+1;
+    }
+    release(content);
+    return result;
+}
+static V cwdValue(){
+    Block* b=block(4096);
+    long r=sys(79,long(data(b)),b->capacity);
+    if(r<0){sys(11,long(b),sizeof(Block)+b->capacity);return failedKind(String);}
+    const char* s=data(b);U n=0;
+    // getcwd writes a NUL-terminated path; size starts zero, so scan directly.
+    while(n<4095&&s[n]) ++n;
+    if(!utf8(s,n)){sys(11,long(b),sizeof(Block)+b->capacity);return failedKind(String);}
+    V v=text(s,n);
+    sys(11,long(b),sizeof(Block)+b->capacity);
+    return v;
+}
+static char hexDigit(U x){return char(x<10?'0'+x:'a'+(x-10));}
+static V hexEncode(Block* a,D* d){
+    U n=a->size;
+    if(n>(U(-1))/2) error(d,"R302","String terlalu besar");
+    V v=scalar(0,String);v.heap=block(2*n+1);v.heap->size=2*n;
+    const Byte* s=(const Byte*)data(a);char* dst=data(v.heap);
+    for(U i=0;i<n;i++){dst[2*i]=hexDigit(s[i]>>4);dst[2*i+1]=hexDigit(s[i]&15);}
+    return v;
+}
+static int hexNibble(char c){
+    if(c>='0'&&c<='9') return c-'0';
+    if(c>='a'&&c<='f') return c-'a'+10;
+    if(c>='A'&&c<='F') return c-'A'+10;
+    return -1;
+}
+static V hexDecode(Block* a){
+    U n=a->size;
+    if(n%2) return failedKind(String);
+    U outN=n/2;
+    Block* b=block(outN+1);
+    char* dst=data(b);const char* s=data(a);
+    for(U i=0;i<outN;i++){
+        int hi=hexNibble(s[2*i]),lo=hexNibble(s[2*i+1]);
+        if(hi<0||lo<0){sys(11,long(b),sizeof(Block)+b->capacity);return failedKind(String);}
+        dst[i]=char((hi<<4)|lo);
+    }
+    if(!utf8(dst,outN)){sys(11,long(b),sizeof(Block)+b->capacity);return failedKind(String);}
+    V v=scalar(0,String);v.heap=b;b->size=outN;return v;
+}
+static V removeFile(Block* path){
+    if(hasNul(path)) return failedKind(Bool);
+    return sys(87,long(data(path)))==0?scalar(1,Bool):failedKind(Bool);
+}
 OP(Builtin){
     V v{};
     int m=d->mode;
     if(m==TimeNow||m==TimeMonotonic) v=timeValue(m==TimeNow?0:1,d);
+    else if(m==OsCwd) v=cwdValue();
     else if(m==FileExists) v=existsFile(f[d->a].heap);
+    else if(m==FileRemove) v=removeFile(f[d->a].heap);
     else if(m==FileWrite||m==FileAppend) v=writeFile(f[d->a].heap,f[d->b].heap,m==FileAppend);
     else{
         V a=f[d->a];
@@ -452,7 +637,24 @@ OP(Builtin){
             }
         }else if(m==Sign){
             I x=integer(a);v=scalar(x<0?-1:x>0?1:0);
-        }
+        }else if(m==ListReverse) v=listReverse(a.heap);
+        else if(m==ListAppend) v=listAppend(a.heap,f[d->b]);
+        else if(m==ListSlice) v=listSlice(a.heap,f[d->b],f[d->c]);
+        else if(m==ListSortInt) v=listSortInt(a.heap);
+        else if(m==ListSortString) v=listSortString(a.heap);
+        else if(m==ListContains){
+            V key=f[d->b];bool found=false;
+            for(U i=0;i<a.heap->size;i++)
+                if(valueEqual(entries(a.heap)[i].value,key)){found=true;break;}
+            v=scalar(found,Bool);
+        }else if(m==PathJoin) v=joinPath(a.heap,f[d->b].heap);
+        else if(m==PathDirname) v=dirnamePath(a.heap);
+        else if(m==PathBasename) v=basenamePath(a.heap);
+        else if(m==PathExt) v=extPath(a.heap);
+        else if(m==PathIsAbs) v=scalar(a.heap->size>0&&data(a.heap)[0]=='/',Bool);
+        else if(m==OsEnv) v=envValue(a.heap);
+        else if(m==HexEncode) v=hexEncode(a.heap,d);
+        else if(m==HexDecode) v=hexDecode(a.heap);
     }
     replace(f[d->dst],v);
 }

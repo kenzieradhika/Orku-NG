@@ -149,7 +149,14 @@ struct Lower {
                 {"time.monotonic",TimeMonotonic},{"text.trim",TextTrim},{"text.upper",TextUpper},
                 {"text.lower",TextLower},{"text.contains",TextContains},{"text.starts",TextStarts},
                 {"text.ends",TextEnds},{"text.split",TextSplit},{"text.join",TextJoin},
-                {"text.replace",TextReplace}};
+                {"text.replace",TextReplace},{"list.reverse",ListReverse},
+                {"list.append",ListAppend},{"list.slice",ListSlice},
+                {"list.sortInt",ListSortInt},{"list.sortString",ListSortString},
+                {"list.contains",ListContains},{"path.join",PathJoin},
+                {"path.dirname",PathDirname},{"path.basename",PathBasename},
+                {"path.ext",PathExt},{"path.isAbs",PathIsAbs},{"os.env",OsEnv},
+                {"os.cwd",OsCwd},{"hex.encode",HexEncode},{"hex.decode",HexDecode},
+                {"file.remove",FileRemove}};
             int id=emit(Builtin,t,slot(),args.empty()?-1:args[0],
                         args.size()>1?args[1]:-1,lib.at(name));
             if(args.size()>2) fn.code.back().x.c=args[2];

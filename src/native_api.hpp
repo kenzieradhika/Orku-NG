@@ -15,7 +15,10 @@ enum Math { Add, Sub, Mul, Div, Rem, Equal, NotEqual, Less, LessEq, Greater, Gre
 enum Library { Length, ParseInt, ReadFile, Abs, Min, Max, ToString, FileExists,
                FileWrite, FileAppend, TimeNow, TimeMonotonic, TextTrim, TextUpper,
                TextLower, TextContains, TextStarts, TextEnds, TextSplit, TextJoin,
-               TextReplace, Gcd, Lcm, Sign };
+               TextReplace, Gcd, Lcm, Sign, ListReverse, ListAppend, ListSlice,
+               ListSortInt, ListSortString, ListContains, PathJoin, PathDirname,
+               PathBasename, PathExt, PathIsAbs, OsEnv, OsCwd, HexEncode, HexDecode,
+               FileRemove };
 struct Args {
     int dst, a, b, mode;
     unsigned long imm;
