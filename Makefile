@@ -18,5 +18,6 @@ test: orku
 	python3 tests/native.py
 	python3 tests/backend.py
 	python3 tests/projects.py
+	python3 tests/linguist.py
 clean:
 	rm -f orku build/runtime.o build/resources.o build/runtime.bin

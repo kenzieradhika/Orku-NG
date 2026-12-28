@@ -21,6 +21,8 @@ Gratis ongkir
 Total Rp20000
 ```
 
+[Orku di GitHub](docs/linguist.md) · [Grammar TextMate](editors/vscode/orku.tmLanguage.json) · [Penghitung baris dalam Orku](tools/source_stats.ork)
+
 ## Eksperimen setelah alpha.3
 
 Baca [panduan proyek](docs/projects.md) untuk impor lokal, enum, REPL, pengujian, pemformatan, profil, dan ekstensi VS Code. Contoh yang bisa dicoba setelah menjalankan `make`:

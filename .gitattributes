@@ -1,0 +1,3 @@
+# Runnable programs in examples/ are source, including nested module examples.
+# Keep language detection automatic until Linguist supports Orku.
+examples/**/*.ork -linguist-documentation
