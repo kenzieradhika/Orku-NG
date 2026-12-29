@@ -46,6 +46,7 @@ test: orku
 	python3 tests/stdlib_native.py
 	python3 tests/runtime.py
 	python3 tests/repl.py
+	python3 tests/stability.py
 	python3 tests/core_types.py
 	python3 tests/linguist.py
 	python3 tests/projects.py
@@ -88,6 +89,7 @@ test-wasm: orku
 test-portable: portable
 	python3 tests/portable.py
 	python3 tests/platform_cli.py build/orku-android-x64 android-x64
+	python3 tests/stability.py build/orku-android-x64
 
 test-editor: orku
 	node tests/editor.js

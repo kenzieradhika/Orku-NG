@@ -42,6 +42,26 @@ add('crlf', '\ufeffout "Halo"\r\nout "世界"\r\n','Halo\n世界\n')
 add('comment', 'out "//test" // comment', '//test\n')
 add('cyclic', 'type A { item [A] }', '', 2, 'E202')
 add('type-error-unused', 'x(a: Int): Int -> false', '', 2, 'E200')
+# These cases exercise lowering and widths in the self-hosted compiler.
+frontend_cases = cases.copy()
+add('boolean-method', 'always(a: Bool): Bool -> true\nout not false.always()', 'false\n')
+add('line-boundary', 'out 2\n-1 |> out', '2\n-1\n')
+add('method-precedence', 'dua(n: Int): Int -> n * 2\nout 1 + 2.dua()', '5\n')
+add('string-method', 'twice(s: String): String -> s + s\nout "a" + "b".twice()', 'abb\n')
+add('duration-limit', 'out 9223372036854775s', '9223372036854775000ms\n')
+add('duration-overflow', 'out 9223372036854776s', '', 2, 'E201')
+add('unsigned-div', '''n: u64 := 18446744073709551615
+d: u64 := 9223372036854775808
+out n / 3
+out n % 3
+out n / d
+out n % d
+out d / n
+out d % n
+out n / 1
+out n % 9223372036854775807''',
+    '6148914691236517205\n0\n1\n9223372036854775807\n0\n9223372036854775808\n18446744073709551615\n1\n')
+add('unsigned-zero', 'n: u64 := 18446744073709551615\nout n / 0', '', 1, 'R301')
 
 if __name__ == "__main__":
     results = [test(c, m) for c in cases for m in ('check', 'run')]

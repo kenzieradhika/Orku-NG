@@ -50,6 +50,7 @@ with TemporaryDirectory() as tmp:
         result = invoke(cc,folder,['bootstrap','compiler.ork','runtime.ork',name,'--target',target])
         assert result == (0,b'',b''), (target,result)
         assert (folder/name).read_bytes()==(ROOT/'build'/name).read_bytes(),target
+    assert invoke(cc,folder,['repl'],'dua(n: Int): Int -> n * 2\nnama := ["Ayu",\n"Rio"]\n:cancel\ntiga(n: Int): Int -> n * 3\nnama\ndua(tiga(4))\n:reset\ndua(n: Int): Int -> n + 1\ndua(3)') == (0,b'["Ayu", "Rio"]\n24\n4\n',b'')
     assert invoke(cc,folder,['repl'],'a := 4\na * 3\n:vars\n') == (0,b'12\na : Int = 4\n',b'')
     (folder/'data').write_text('private')
     (folder/'main.ork').write_text('use file\nx := file.read("data") else { stop 1 }\nout x')

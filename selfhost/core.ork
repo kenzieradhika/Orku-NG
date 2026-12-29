@@ -19,6 +19,9 @@ foldTree(c,minRank,level) -> {
     loop {
         op := peek(c)
         rank := precedence(op)+1
+        // Postfix calls and indexing bind to the operand, not the sum.
+        when same(op,".") or same(op,"[") { store(c+216,0) give 0 }
+        when load(load(c)+8)>load(c+184) { break }
         when rank<6 or rank<minRank or not load(c+216) { break }
         take(c)
         y := foldTree(c,rank+1,level+1)
@@ -169,6 +172,12 @@ lookupCore(c,s) -> {
     give e
 }
 typeRef(c) -> {
+    deeper(c)
+    t := parseTypeRef(c)
+    shallower(c)
+    give t
+}
+parseTypeRef(c) -> {
     when eat(c,"[") {
         t := typeRef(c)
         store(c+376,t)
@@ -345,6 +354,9 @@ collection(c,tag,fields) -> {
     when wasm(c) { wPatch(fix,n) } otherwise { store(fix,n) }
     give tag
 }
+literalRangeError(c) -> {
+    errorAt(c,"E201",load(c+320),"Literal di luar rentang")
+}
 coreAtom(c,hint) -> {
     kind := kindAt(c)
     s := take(c)
@@ -355,15 +367,19 @@ coreAtom(c,hint) -> {
             when not isDigit(byte(s)) { break }
             d := byte(s)-48
             when hint==164 {
-                when n<0 or n>1844674407370955161 or (n==1844674407370955161 and d>5) { err(c,"E201") }
+                when n<0 or n>1844674407370955161 or (n==1844674407370955161 and d>5) { literalRangeError(c) }
             } otherwise {
-                when n>922337203685477580 or (n==922337203685477580 and d>7) { err(c,"E201") }
+                when n>922337203685477580 or (n==922337203685477580 and d>7) { literalRangeError(c) }
             }
             n = n*10+d
             s = s+1
         }
         when kind==5 {
-            when same(s,"s") { n = n*1000 } otherwise {
+            when n<0 { literalRangeError(c) }
+            when same(s,"s") {
+                when n>9223372036854775 { literalRangeError(c) }
+                n = n*1000
+            } otherwise {
                 when not same(s,"ms") { err(c,"E001") }
             }
             give emitBox(c,5,n)
@@ -377,7 +393,7 @@ coreAtom(c,hint) -> {
                 limit = limit*2
                 width = width-1
             }
-            when n>=limit { err(c,"E201") }
+            when n>=limit { literalRangeError(c) }
         }
         when hint>=8 { give emitBox(c,hint,n) }
         give emitBox(c,1,n)

@@ -62,15 +62,33 @@ incomplete(s) -> {
     }
     give depth>0 or last==43 or last==45 or last==42 or last==47 or last==61 or last==44
 }
+// Definitions survive command resets. Grow geometrically even on WASI,
+// where release cannot shrink linear memory.
+saveDefinitions(defs,pending) -> {
+    n := length(defs+8)
+    m := length(pending)
+    size := load(defs)
+    when n+m+1>size {
+        capacity := 2*(n+m+1)
+        dest := alloc(8+capacity)
+        store(dest,capacity)
+        moveBytes(dest+8,defs+8,n)
+        when size { release(defs,8+size) } otherwise { release(defs,16) }
+        defs = dest
+    }
+    moveBytes(defs+8+n,pending,m+1)
+    give defs
+}
 repl() -> {
     fd := sys(319,"orku-repl",0,0,0,0,0)
     when fd<0 or sys(77,fd,16777216,0,0,0,0)!=0 { give 2 }
     sessionMap(fd)
     current := 1073741824
     spare := current+8388608
-    defs := ""
+    defs := alloc(16)
     pending := ""
     loop {
+        when not byte(pending) { resetCommand() }
         line := readLineFD(0)
         when not line {
             when byte(pending) { writeText(2,"E010  input belum lengkap\n") give 2 }
@@ -78,7 +96,7 @@ repl() -> {
         }
         when same(line,":quit") { give 0 }
         when same(line,":cancel") { pending = "" next }
-        when same(line,":reset") { store(current+8,0) pending = "" defs = "" next }
+        when same(line,":reset") { store(current+8,0) pending = "" poke(defs+8,0) next }
         when same(line,":vars") {
             showVars(current)
             next
@@ -98,14 +116,14 @@ repl() -> {
             store(c+288,fd)
             store(c+296,current)
             store(c+304,spare)
-            compile(c,cat(defs,pending))
+            compile(c,cat(defs+8,pending))
             execute(c)
         }
         status := childStatus(pid,0)
         when status>=128 { give status-128 }
         when status==126 { give 2 }
         when not status and load(spare+16) {
-            when load(spare+24) { defs = cat(defs,pending) }
+            when load(spare+24) { defs = saveDefinitions(defs,pending) }
             tmp := current
             current = spare
             spare = tmp

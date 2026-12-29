@@ -149,12 +149,15 @@ foldScalar(c,rank) -> {
     first := load(c)
     b := load(first+16)
     when not b or load(first+8)!=load(b+8) { give 0 }
+    d := load(b+16)
+    when d and (same(load(d),".") or same(load(d),"[")) { give 0 }
     when same(peek(c),"not") and (same(load(b),"true") or same(load(b),"false")) {
         take(c)
         give emitBox(c,2,same(take(c),"false"))
     }
-    d := load(b+16)
     when not d or not load(d+16) or load(first+8)!=load(d+8) { give 0 }
+    after := load(load(d+16))
+    when same(after,".") or same(after,"[") { give 0 }
     op := load(b)
     strength := precedence(op)+1
     when strength<rank or strength<6 or precedence(load(load(d+16)))+1>strength { give 0 }
