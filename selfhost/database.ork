@@ -130,7 +130,11 @@ postgresAPI(a,b,d,m,sig) -> {
     cfg := dbProfile(val(a),1)
     ctx := pool(32)
     store(ctx+24,1)
-    lib := openLibrary("libpq.so.5")
+    lib := load(33554848)
+    when not lib {
+        lib = openLibrary("libpq.so.5")
+        store(33554848,lib)
+    }
     store(ctx,lib)
     keys := pool(80)
     store(keys,"host")
@@ -179,7 +183,11 @@ mysqlAPI(a,b,d,m,sig) -> {
     checkArgs(a,b,d,sig)
     cfg := dbProfile(val(a),0)
     ctx := pool(32)
-    lib := openLibrary("libmariadb.so.3")
+    lib := load(33554856)
+    when not lib {
+        lib = openLibrary("libmariadb.so.3")
+        store(33554856,lib)
+    }
     store(ctx,lib)
     cmd := "EXECUTE orku_stmt"
     sets := ""

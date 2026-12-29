@@ -69,22 +69,27 @@ httpClient(port,path) -> {
     when not head or not (prefix(head,"HTTP/1.0 200 ") or prefix(head,"HTTP/1.1 200 ")) { netClose(fd) give 0 }
     head = changeCase(head,0)
     when findText(head,"\r\ntransfer-encoding:") { netClose(fd) give 0 }
-    data := pool(1048577)
+    data := alloc(1048577)
+    result := readHttpBody(fd,head,data)
+    netClose(fd)
+    release(data,1048577)
+    give result
+}
+readHttpBody(fd,head,data) -> {
     n := 0
     loop {
         k := sys(0,fd,data+n,1048577-n,0,0,0)
-        when k<0 or n+k>1048576 { netClose(fd) give 0 }
+        when k<0 or n+k>1048576 { give 0 }
         when not k { break }
         n = n+k
     }
-    netClose(fd)
     size := findText(head,"\r\ncontent-length:")
     when size {
         start := jsonSpace(size+17)
         when not prefix(start,cat(intText(n),"\r\n")) or findText(start,"\r\ncontent-length:") { give 0 }
     }
     when length(data)!=n { give 0 }
-    give box(3,data)
+    give box(3,span(data,data+n))
 }
 httpAPI(a,b,d,m,sig) -> {
     checkArgs(a,b,d,sig)

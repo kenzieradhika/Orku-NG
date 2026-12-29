@@ -90,6 +90,56 @@ add('loop-state', '''0 times { out 0 }
 }
 9223372036854775806..9223372036854775807 each n { out n }''',
     '4\n5\n4\n5\n9223372036854775806\n9223372036854775807\n')
+add('lifetime-scalar', '''n := 0
+old := n
+100 times {
+    temp := [n, n+1]
+    n = temp[1]
+}
+out old
+out n''', '0\n100\n')
+add('lifetime-range', '''s := 0
+1..100 each n { s = s + n }
+out s''', '5050\n')
+add('lifetime-escape', '''type Row { text String }
+rows := [Row {text: "first"}]
+prev := rows
+3 times { rows[0].text = rows[0].text + "!" }
+out prev[0].text
+out rows[0].text''', 'first\nfirst!!!\n')
+add('lifetime-option', '''x := some([1])
+3 times { x = some([5,9]) }
+y := valueOr(x,[0])
+out y[1]''', '9\n')
+add('lifetime-function', '''sum(n: Int): Int -> {
+    result := 0
+    n times { result = result + 1 }
+    give result
+}
+out sum(11) + sum(5)''', '16\n')
+add('lifetime-multiple', '''x := 1
+y := 2
+4 times {
+    y = x
+    x = x + 1
+}
+out x
+out y''', '5\n4\n')
+
+add('lifetime-recursion', '''count(n: Int): Int -> {
+    when n == 0 { give 0 }
+    x := 0
+    10 times { x = x + 1 }
+    give x + count(n - 1)
+}
+out count(12)''', '120\n')
+add('lifetime-exit', '''n := 0
+10 times {
+    n = n + 1
+    when n == 3 { next }
+    when n == 6 { break }
+}
+out n''', '6\n')
 
 if __name__ == "__main__":
     results = [test(c, m) for c in cases for m in ('check', 'run')]

@@ -345,7 +345,7 @@ member(v, key) -> {
     }
 }
 newIter(v, timesMode) -> {
-    p := pool(40)
+    p := pool(80)
     store(p+32,timesMode)
     when timesMode {
         when load(v)!=1 { rtFail("E200") }
@@ -367,11 +367,35 @@ advanceIter(p) -> {
     i := load(p)
     when i > load(p+8) or load(p+24) { give 0 }
     when i == load(p+8) { store(p+24,1) } otherwise { store(p,i+1) }
+    store(p+40,load(33554432))
+    store(p+48,load(33554440))
     // times only tests for a nonzero continuation, never reads an index.
     when load(p+32) { give p }
     // The bounds above refer to the private list snapshot.
     when load(p+16) { give listAt(load(p+16),i) }
     give box(1,i)
+}
+// The iterator and its list snapshot predate the mark. Copy only
+// pointer-free survivors. Never rewind a different slab or REPL arena.
+finishIteration(p,x) -> {
+    when load(33554832) or load(p+48)!=load(33554440) { give x }
+    when x {
+        t := load(x)
+        when not (t==1 or t==2 or t==4 or t==5 or t==8 or t==16 or t==32 or t==108 or t==116 or t==132 or t==164) { give x }
+        store(p+56,t)
+        store(p+64,val(x))
+        store(p+72,load(x+16))
+        x = p+56
+    }
+    mark := load(p+40)
+    end := load(33554432)
+    loop {
+        when end<=mark { break }
+        end = end-8
+        store(end,0)
+    }
+    store(33554432,mark)
+    give x
 }
 stopValue(x) -> {
     when val(x) < 0 or val(x) > 125 { rtFail("R307") }

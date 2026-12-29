@@ -283,7 +283,7 @@ callCore(c,name,n) -> {
     t := 0
     target := 0
     lib := findSymbol(load(c+232),name)
-    when lib { give libraryCall(c,lib,n) }
+    when lib { retainIteration(c) give libraryCall(c,lib,n) }
     when same(name,"str") { target = "asText" t = 3 }
     when not target {
         when same(name,"int") { target = "convert" t = 1 }
@@ -627,17 +627,35 @@ selectValue(c) -> {
     }
     give closed
 }
+// Only rewind a straight iteration whose locals cannot escape. Track
+// one outer binding in a private iterator slot. Calls, indirect writes,
+// nested loops and exception frames may retain other pool references.
+retainIteration(c) -> {
+    state := load(c+72)
+    when state { store(state+24,0) }
+}
+iterationWrite(c,entry,addr) -> {
+    state := load(c+72)
+    when not state or not load(state+24) { give 0 }
+    when addr { give retainIteration(c) }
+    when not findSymbol(load(state+40),load(entry)) { give 0 }
+    when load(state+32) and load(state+32)!=entry { give retainIteration(c) }
+    store(state+32,entry)
+}
 iterate(c,mode) -> {
     prev := load(c+72)
     scope := load(c+24)
-    state := reserve(c,24)
+    retainIteration(c)
+    state := reserve(c,48)
     store(state+16,load(c+240))
+    store(state+40,scope)
+    it := 0
     store(c+72,state)
     when mode {
         push(c)
         arg(c,mode==1)
         callUser(c,"newIter",2)
-        it := local(c)
+        it = local(c)
         store(state,startLoop(c))
         reload(c,it)
         one(c,"advanceIter")
@@ -653,7 +671,20 @@ iterate(c,mode) -> {
             symbol(c,c+24,name,local(c),1000)
         }
     } otherwise { store(state,startLoop(c)) }
+    when not byte(peek(c)) { errorAt(c,"E010",load(c),"Blok iterasi belum lengkap") }
+    when mode and not load(c+288) and not load(c+360) and not same(load(load(load(c)+16)),"}") {
+        store(state+24,1)
+    }
     coreBody(c)
+    when load(state+24) {
+        binding := load(state+32)
+        reload(c,it)
+        push(c)
+        when binding { reload(c,load(binding+16)) } otherwise { immediate(c,0) }
+        push(c)
+        callUser(c,"finishIteration",2)
+        when binding { localOp(c,137,load(binding+16)) }
+    }
     finishLoop(c,load(state))
     link := load(state+8)
     loop {
@@ -720,6 +751,7 @@ setCore(c) -> {
         when findSymbol(load(c+24),name) { err(c,"E102") }
         symbol(c,c+24,name,local(c),t+1000*constant)
     } otherwise {
+        iterationWrite(c,entry,addr)
         when addr {
             push(c)
             reload(c,addr)
@@ -741,8 +773,8 @@ coreStmt(c) -> {
 }
 lowerStmt(c,statementRow) -> {
     sourceLocation(c,statementRow)
-    when eat(c,"together") { give lowerTogether(c) }
-    when eat(c,"try") { when limited(c) { err(c,"E021") } give lowerTry(c) }
+    when eat(c,"together") { retainIteration(c) give lowerTogether(c) }
+    when eat(c,"try") { when limited(c) { err(c,"E021") } retainIteration(c) give lowerTry(c) }
     when eat(c,"raise") {
         when limited(c) { err(c,"E021") }
         requireType(c,3,coreExpr(c,1,3))
