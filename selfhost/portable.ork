@@ -59,6 +59,7 @@ vmRuntime(name,p) -> {
     when same(name,"optionDefault") { give optionDefault(a,b) }
     when same(name,"newIter") { give newIter(a,b) }
     when same(name,"advanceIter") { give advanceIter(a) }
+    when same(name,"finishIteration") { give finishIteration(a,b) }
     when same(name,"rtFail") { rtFail(a) }
     when same(name,"textAPI") { give textAPI(a,b,d,m,sig) }
     when same(name,"mathAPI") { give mathAPI(a,b,d,m,sig) }

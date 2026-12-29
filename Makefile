@@ -47,6 +47,7 @@ test: orku
 	python3 tests/runtime.py
 	python3 tests/repl.py
 	python3 tests/stability.py
+	python3 tests/lifetime.py
 	python3 tests/core_types.py
 	python3 tests/linguist.py
 	python3 tests/projects.py

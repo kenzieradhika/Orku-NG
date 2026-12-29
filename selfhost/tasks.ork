@@ -2,13 +2,21 @@
 // restores the caller frame and the compiler's snapshots of mutable bindings.
 resumeException(frame) -> { exitProcess(1) }
 installHandler(target) -> {
-    h := pool(40)
+    // Recycle detached frames, never the error value held by catch.
+    h := load(33554840)
+    when h { store(33554840,load(h)) } otherwise { h = pool(40) }
+    store(h+32,0)
     store(h,load(33554488))
     store(h+8,target)
     store(33554488,h)
     give h
 }
-leaveHandler() -> { store(33554488,load(load(33554488))) }
+leaveHandler() -> {
+    h := load(33554488)
+    store(33554488,load(h))
+    store(h,load(33554840))
+    store(33554840,h)
+}
 exceptionText(code) -> {
     when same(code,"R301") { give "R301 Pembagi nol" }
     when same(code,"R302") { give "R302 Overflow" }

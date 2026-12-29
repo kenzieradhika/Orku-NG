@@ -61,4 +61,18 @@ out json.encode(sqlite.manyToMany(db, "label", "menu_label", "menu_id", "label_i
                 assert 'Port database' in bad
             assert 'E200' in invoke('check', f'use {driver}\nout {driver}.query("A","SQL",true)', 2).stderr
             assert 'E101' in invoke('check', f'use {driver}\nout {driver}.missing()', 2).stderr
+            # Repeated failures close connections but must not acquire a
+            # new dynamic-loader reference for each call. Linux/glibc only.
+            repeat = f'''use {driver}
+5 times {{
+    try {{ out {driver}.query("TEST", "SELECT 1") }} catch e {{ out e }}
+}}'''
+            invoke('build', repeat)
+            proc = subprocess.run([work/'test'], cwd=work, env={**config, 'LD_DEBUG': 'files'},
+                                  capture_output=True, text=True, timeout=12, check=True)
+            assert proc.stdout.count('R315') == 5, proc.stdout
+            lib = 'libpq.so.5' if driver == 'postgres' else 'libmariadb.so.3'
+            opens = [line for line in proc.stderr.splitlines()
+                     if lib in line and 'direct_opencount=' in line]
+            assert len(opens) <= 1, opens
 print('SQLite associations, static contracts, profile validation and driver error handling passed')

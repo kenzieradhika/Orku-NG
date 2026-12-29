@@ -5,6 +5,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = [
+    ("3 times", "E010", 1, 8, "Blok iterasi belum lengkap"),
     ('out 1 +', 'E010', 1, 8, 'Ekspresi belum lengkap'),
     ('out (1', 'E010', 1, 7, 'Kurung belum ditutup'),
     ('when true {', 'E010', 1, 12, 'Blok belum ditutup'),
