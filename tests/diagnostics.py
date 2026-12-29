@@ -5,6 +5,15 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = [
+    ('out 1 +', 'E010', 1, 8, 'Ekspresi belum lengkap'),
+    ('out (1', 'E010', 1, 7, 'Kurung belum ditutup'),
+    ('when true {', 'E010', 1, 12, 'Blok belum ditutup'),
+    ('out [1', 'E010', 1, 7, 'List belum ditutup'),
+    ('out [1][0', 'E010', 1, 10, 'Indeks belum ditutup'),
+    ('out ask', 'E010', 1, 8, 'Prompt ask belum lengkap'),
+    ('out ask true', 'E200', 1, 9, 'Prompt ask harus literal String'),
+    ('out [1][true]', 'E200', 1, 9, 'Indeks harus Int'),
+    ('out false and 1', 'E200', 1, 11, 'Tipe tidak cocok. Bool dan Int tidak cocok'),
     ('x: u8 := 256', 'E201', 1, 10, 'Literal di luar rentang'),
     ('out 9223372036854776s', 'E201', 1, 5, 'Literal di luar rentang'),
     ('out 9223372036854775808', 'E201', 1, 5, 'Literal di luar rentang'),

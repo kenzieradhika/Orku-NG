@@ -5,6 +5,7 @@ import sys
 import subprocess
 import tempfile
 from run import ROOT
+from arithmetic import verify
 
 
 def sample(proc):
@@ -33,6 +34,7 @@ def limit():
     resource.setrlimit(resource.RLIMIT_AS, (64 << 20, 64 << 20))
 
 
+verify(Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else ROOT/"orku")
 if len(sys.argv) == 2:
     session(Path(sys.argv[1]).resolve(), b'x = x + 1\n' * 4096, 4103)
     sys.exit(0)
@@ -73,3 +75,9 @@ out first
                        input=b'pertama\r\n'+b'b\n'*1099+b'b', timeout=10)
     print('ask under 64 MiB', p)
     assert p.returncode == 0 and p.stdout == b'pertama\n'
+
+    # times exposes no index. An unused box per step exceeds 64 MiB here.
+    src.write_text('3000000 times {}\nout 42\n')
+    subprocess.run([ROOT/'orku','build','main.ork','-o','app'], cwd=tmp, check=True)
+    p = subprocess.run(['./app'], cwd=tmp, preexec_fn=limit, capture_output=True, timeout=10)
+    assert p.returncode == 0 and p.stdout == b'42\n', p

@@ -178,6 +178,10 @@ opValue(a, b, op) -> {
     y := val(b)
     when t == 1 { t = load(b) }
     when t != load(b) and load(b) != 1 { rtFail("E200") }
+    when t==2 {
+        when load(a)!=2 or load(b)!=2 or not (same(op,"==") or same(op,"!=")) { rtFail("E200") }
+    }
+    when t==4 and same(op,"%") { rtFail("E200") }
     when t==6 and same(op,"+") {
         dest := vectorValue(6,load(x)+load(y))
         extendList(dest,a,0,load(x))
@@ -324,7 +328,7 @@ duplicate(v) -> {
     give dest
 }
 element(v, key) -> {
-    when load(v) != 6 { rtFail("E200") }
+    when load(v) != 6 or load(key)!=1 { rtFail("E200") }
     i := val(key)
     p := val(v)
     when i < 0 or i >= load(p) { rtFail("R303") }
@@ -341,8 +345,10 @@ member(v, key) -> {
     }
 }
 newIter(v, timesMode) -> {
-    p := pool(32)
+    p := pool(40)
+    store(p+32,timesMode)
     when timesMode {
+        when load(v)!=1 { rtFail("E200") }
         when val(v) < 0 { rtFail("R304") }
         store(p+8,val(v)-1)
     } otherwise {
@@ -360,9 +366,11 @@ newIter(v, timesMode) -> {
 advanceIter(p) -> {
     i := load(p)
     when i > load(p+8) or load(p+24) { give 0 }
-    when i == load(p+8) { store(p+24,1) }
-    store(p,i+1)
-    when load(p+16) { give load(element(load(p+16),box(1,i))) }
+    when i == load(p+8) { store(p+24,1) } otherwise { store(p,i+1) }
+    // times only tests for a nonzero continuation, never reads an index.
+    when load(p+32) { give p }
+    // The bounds above refer to the private list snapshot.
+    when load(p+16) { give listAt(load(p+16),i) }
     give box(1,i)
 }
 stopValue(x) -> {
