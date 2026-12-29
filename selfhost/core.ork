@@ -70,13 +70,22 @@ showIR(c) -> {
     }
 }
 // Core lowering, using the same native stack ABI as System.
-err(c, code) -> {
+err(c,code) -> {
+    tok := load(c)
+    when same(code,"E101") and load(c+320) {
+        tok = load(c+320)
+        errorAt(c,code,tok,cat("Nama tidak dikenal ",load(tok)))
+    }
+    when same(code,"E200") { errorAt(c,code,tok,"Tipe tidak cocok") }
+    when same(code,"E001") { errorAt(c,code,tok,"Sintaks tidak sah") }
+    errorAt(c,code,tok,"Kesalahan compiler")
+}
+// Keep the token local. Nested expressions and Wasm code generation share c.
+errorAt(c,code,tok,message) -> {
     writeText(2,code)
     writeText(2,"  ")
     writeText(2,load(c+56))
     writeText(2,":")
-    tok := load(c)
-    when same(code,"E101") and load(c+320) { tok = load(c+320) }
     writeNumber(2,load(tok+8))
     writeText(2,":")
     col := 1
@@ -87,7 +96,9 @@ err(c, code) -> {
         col = col+1
     }
     writeNumber(2,col)
-    writeText(2,"  Orku Core\n")
+    writeText(2,"  ")
+    writeText(2,message)
+    writeText(2,"\n")
     when not load(c+288) {
         start := load(tok+32)
         end := start
@@ -191,8 +202,15 @@ typeRef(c) -> {
     when findSymbol(load(c+112),s) { give 7 }
     err(c,"E200")
 }
-requireType(c,t,u) -> {
-    when t and u and t!=u and not (t>=8 and t<=164 and t!=9 and u==1) and not (u>=8 and u<=164 and u!=9 and t==1) { err(c,"E200") }
+requireType(c,t,u) -> { requireTypeAt(c,t,u,load(c)) }
+requireTypeAt(c,t,u,tok) -> {
+    when t and u and t!=u and not (t>=8 and t<=164 and t!=9 and u==1) and not (u>=8 and u<=164 and u!=9 and t==1) {
+        message := "Tipe tidak cocok"
+        when t<=7 and u<=7 {
+            message = cat(message,cat(". ",cat(valueName(t),cat(" dan ",cat(valueName(u)," tidak cocok")))))
+        }
+        errorAt(c,"E200",tok,message)
+    }
 }
 memberCode(c,s) -> {
     push(c)
@@ -481,6 +499,7 @@ coreExpr(c,minRank,hint) -> {
         when same(op,"..") { rank = 5 }
         when same(op,"|>") { rank = 1 }
         when rank<minRank { break }
+        opToken := load(c)
         take(c)
         when rank==1 {
             when eat(c,"out") {
@@ -508,9 +527,9 @@ coreExpr(c,minRank,hint) -> {
         }
         push(c)
         when load(c+152) and same(op,"/") and same(peek(c),"0") { err(c,"E204") }
-        when t>=200 and not same(op,"==") and not same(op,"!=") { err(c,"E200") }
+        when t>=200 and not same(op,"==") and not same(op,"!=") { errorAt(c,"E200",opToken,"Tipe tidak cocok") }
         right := coreExpr(c,rank+1,t)
-        requireType(c,t,right)
+        requireTypeAt(c,t,right,opToken)
         combine(c,op)
         when rank<=5 { t = 2 }
         when same(op,"..") { t = 9 }

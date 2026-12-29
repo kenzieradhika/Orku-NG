@@ -2,6 +2,22 @@
 
 Baca panduan ini sebelum mengubah repository. Mulai dari [README](README.md) untuk penggunaan sehari-hari dan [SelfHosting](docs/SelfHosting.md) untuk rantai bootstrap. [Spesifikasi awal](docs/Orku-v0.1.md) adalah dokumen rancangan. Jika perilaku aktual berbeda, catat selisihnya dan tulis tes sebelum mengubah perilaku publik.
 
+## Stabilisasi 30 hari
+
+**29 Desember 2026 sampai 27 Januari 2027, inklusif, waktu Jakarta.** Selama periode ini, jangan menambah fitur. Aturan ini berlaku bagi kontributor dan agen AI, termasuk saat meninjau PR lama. Tunda sintaks, API, modul, opsi CLI, backend, dan target platform baru. Catat ide untuk dibahas setelah evaluasi stabilitas.
+
+Sebelum mengubah kode, tunjukkan perilaku yang sudah dijanjikan dan cara mereproduksi masalahnya. Tambahkan tes yang gagal sebelum perbaikan dan lulus sesudahnya. Untuk pekerjaan dokumentasi atau pengujian, sebutkan kesenjangan yang ditutup. Pisahkan usulan fitur dari perbaikan dan jangan merge bagian fitur selama periode ini.
+
+| Periode | Fokus pada perilaku yang sudah ada | Bukti yang dicatat |
+| --- | --- | --- |
+| 29 Des – 4 Jan | Diagnostik, crash, konsistensi parser dan tipe | Input minimum, lokasi error, status keluar dan tes regresi |
+| 5–11 Jan | Memori runtime, sesi REPL panjang, file dan proses | Penggunaan memori dan descriptor sebelum dan sesudah pada beban yang sama |
+| 12–18 Jan | Kesetaraan hasil native, Wasm dan platform yang tersedia | SHA yang diuji, keluaran, status keluar dan hasil tiap runner |
+| 19–25 Jan | Bootstrap bersih, web, database, dokumentasi dan contoh | Perbandingan byte, hasil tes integrasi dan perintah reproduksi |
+| 26–27 Jan | Tinjau kesiapan rilis | Daftar regresi tersisa, risiko, platform belum teruji dan keputusan untuk tiap penghambat |
+
+Dahulukan risiko kehilangan data, crash dan hasil kompilasi yang salah kapan pun ditemukan. Cantumkan alasan perubahan tetap dalam lingkup stabilisasi pada setiap PR. Catat job tertunda atau dibatalkan secara terpisah dari hasil lulus.
+
 ## Tujuan bahasa
 
 Orku ditujukan untuk orang yang baru belajar sekaligus pengembang yang perlu mengendalikan sistem. Core menyediakan sintaks ringkas dan pengecekan tipe. System memberi akses memori dan syscall untuk membangun compiler dan runtime. Linux x86-64 menjadi platform bootstrap. Periksa [cakupan target portabel](docs/Portable.md) sebelum menjanjikan dukungan platform.

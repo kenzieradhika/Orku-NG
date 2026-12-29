@@ -35,6 +35,7 @@ orku: build/stage2
 	install -m 755 $< $@
 
 test: orku
+	python3 tests/diagnostics.py
 	python3 tests/selfhost.py
 	python3 tests/frontend.py
 	python3 tests/run.py
