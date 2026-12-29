@@ -45,7 +45,11 @@ winSys(id,a,b,d,e,f,g) -> {
     when id==0 or id==1 {
         when a>=0 and a<=2 { a = winCall(2,-10-a,0,0,0,0,0,0,0) }
         store(33554808,0)
-        when not winCall(3+id,a,b,d,33554808,0,0,0,0) { give -1 }
+        when not winCall(3+id,a,b,d,33554808,0,0,0,0) {
+            // ReadFile reports a closed stdin pipe as ERROR_BROKEN_PIPE.
+            when id==0 and winCall(12,0,0,0,0,0,0,0,0)==109 { give 0 }
+            give -1
+        }
         give load(33554808)
     }
     when id==2 {

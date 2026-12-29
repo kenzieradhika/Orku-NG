@@ -14,7 +14,8 @@ winName(i) -> {
     when i==8 { give "WideCharToMultiByte" }
     when i==9 { give "MultiByteToWideChar" }
     when i==10 { give "GetFileAttributesW" }
-    give "VirtualFree"
+    when i==11 { give "VirtualFree" }
+    give "GetLastError"
 }
 winBridge(c) -> {
     // Frame is established by functionStart. Allocate shadow space
@@ -79,7 +80,7 @@ peHeader(c,start) -> {
     patch32(opt+120,base+512)
     patch32(opt+124,40)
     patch32(opt+208,base+1024)
-    patch32(opt+212,104)
+    patch32(opt+212,112)
     peSection(opt+240,".text",4096,4096,size-4096,1610612768)
     // The loader requires contiguous virtual sections. Keep the gap zero-filled.
     patch32(opt+248,base-4096)
@@ -90,7 +91,7 @@ peHeader(c,start) -> {
     moveBytes(data+640,"KERNEL32.dll",12)
     i := 0
     loop {
-        when i>=12 { break }
+        when i>=13 { break }
         at := 1280+64*i
         s := winName(i)
         moveBytes(data+at+2,s,length(s))

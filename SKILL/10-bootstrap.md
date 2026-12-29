@@ -17,21 +17,20 @@ sha256sum build/stage1 build/stage2 build/stage3
 
 Dua `cmp` harus sukses tanpa keluaran. Bila ada perbedaan, bandingkan urutan modul, input runtime, versi seed dan arsitektur. [Tes selfhost](../tests/selfhost.py) juga mengubah salinan source, memastikan hasil ikut berubah, lalu memulihkan hasil asli. Ini membantu mendeteksi compiler yang hanya menyalin binary lama.
 
-## Jalur B · Eksperimen Beta.1 di PR #18
+## Jalur B · Compiler portabel
 
-Pada [revisi 3ebb400](https://github.com/kenzieradhika/Orku-NG/tree/3ebb400eea0637e8c096bd16090f93a20fe88f8d), `bootstrap/compiler` berisi lexer, parser, pemeriksa tipe, pemuat modul dan emitter CommonJS. Tahap awal memakai CLI C++20. Hasil CommonJS memakai runtime Node.js. Jalankan percobaan ini dalam worktree terpisah setelah meninjau source dan dependensinya.
+Jalankan dari Linux x86-64 dengan binding Python Wasmtime untuk tes host.
 
 ```sh
-git fetch origin refs/pull/18/head
-git worktree add --detach ../orku-beta 3ebb400eea0637e8c096bd16090f93a20fe88f8d
-cd ../orku-beta
-make selfhost
-node tools/orku-selfhost.cjs run examples/order.ork
-node tools/orku-selfhost.cjs build bootstrap/compiler/compiler.ork > build/selfhost/rebuilt.cjs
-cmp build/selfhost/orku.cjs build/selfhost/rebuilt.cjs
+python3 -m pip install wasmtime==51.0.0
+make portable
+make test-wasm test-portable
+python3 tests/frontend.py
 ```
 
-[Run 52355602478](https://github.com/kenzieradhika/Orku-NG/actions/runs/52355602478) mencatat tiga hasil 78.247 byte pada revisi itu. Jangan memakai ukuran tersebut sebagai syarat build setelah source berubah. Kembali ke worktree native sebelum meneruskan implementasi.
+Baca [alur WASI](../docs/WebAssembly.md) dan [profil tiap platform](../docs/Portable.md). Untuk perubahan backend, pastikan compiler Wasm berhasil membangun generasi berikutnya dan byte hasilnya sama. Ubah sebuah literal pada salinan source, verifikasi bahwa hasil berubah, lalu pulihkan source. [Tes portabel](../tests/portable.py) juga membandingkan setiap image hasil kompilasi silang dengan hasil compiler Linux.
+
+Lexer, parser dan pemeriksa tipe mandiri di [bootstrap/compiler](../bootstrap/compiler/) menerima `input.ork`. Gunakan direktori sementara untuk menguji masing-masing alat. Implementasi yang dipakai oleh perintah `orku build` berada di [selfhost](../selfhost/). Bandingkan diagnostik kedua jalur ketika mengubah aturan Core.
 
 ## Cara meneruskan PR bertumpuk
 

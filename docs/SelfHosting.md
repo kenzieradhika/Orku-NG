@@ -1,6 +1,6 @@
 # Membangun Orku dengan Orku
 
-Target yang diuji adalah Linux x86-64 little-endian. Semua source compiler dan runtime aktif berada di direktori `selfhost/`. Versi pembanding C++ tersedia di riwayat sebelum migrasi.
+Bootstrap awal memakai Linux x86-64 little-endian. Untuk generasi compiler WASI dan cross-build, ikuti [panduan portabel](Portable.md). Semua source compiler dan runtime aktif berada di direktori `selfhost/`. Versi pembanding C++ tersedia di riwayat sebelum migrasi.
 
 ## Rantai bootstrap
 
@@ -39,6 +39,6 @@ Runtime dikompilasi dari source Orku saat bootstrap dan ketika membangun aplikas
 
 - Sumber dan pembacaan file berukuran kurang dari 1 MiB. Prompt menerima baris kurang dari 65535 byte. String memakai terminator NUL. Buffer kode dibatasi 16 MiB dan arena compiler 64 MiB.
 - Runtime Core memakai arena bertahap dan menyalin koleksi untuk menjaga semantik nilai. Alokasi Core dilepas oleh kernel pada akhir proses. Belum ada pengumpulan sampah selama proses panjang. Profil System menyediakan alloc dan release eksplisit.
-- Pemeriksa Core melakukan sebagian pemeriksaan ketika menurunkan operasi. Beberapa kesalahan tipe, anggota record, dan nilai generik baru terdeteksi saat berjalan. Deklarasikan fungsi sebelum pemakaian. Akurasi kolom diagnostik, validasi Unicode, operasi unsigned penuh, serta semua batas numerik belum setara dengan seluruh draf.
+- Pemeriksa Core melakukan sebagian pemeriksaan ketika menurunkan operasi. Beberapa kesalahan tipe, anggota record, dan nilai generik baru terdeteksi saat berjalan. Fungsi dapat memanggil fungsi yang dideklarasikan belakangan dalam unit yang sama. Letakkan tipe sebelum tanda tangan fungsi yang memakainya. Akurasi kolom diagnostik, validasi Unicode, operasi unsigned penuh, serta semua batas numerik belum setara dengan seluruh draf.
 - Format ir merupakan jejak penurunan operasi. Pengoptimalan saat ini mencakup pelipatan ekspresi integer kecil, sebagian literal Float, Bool, dan String serta cabang literal false tertentu. Format slot IR alpha.3 tidak dipertahankan.
 - CLI dan program yang dihasilkan tidak menyediakan sandbox. Hanya jalankan kode tepercaya. Pengujian native membandingkan build dengan run yang kini berbagi backend. Hasil uji spesifikasi dan regresi memiliki ekspektasi tersendiri.

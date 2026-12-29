@@ -2,7 +2,7 @@
 
 # Orku NG
 
-**0.1.0-alpha.11-native** · Linux x86-64 · Ekstensi `.ork`
+**0.1.0-alpha.11-native** · Linux x86-64 dan [target portabel](docs/Portable.md) · Ekstensi `.ork`
 
 Orku adalah bahasa pemrograman yang bisa dipakai dari satu file kecil sampai aplikasi dengan beberapa modul. Compiler dan runtime ditulis dalam Orku. Perintah `orku build` menghasilkan executable ELF langsung dari source, tanpa PHP, C++, assembler, atau linker eksternal.
 
@@ -37,6 +37,21 @@ orku run examples/hello.ork
 ```
 
 `make` memeriksa checksum seed, lalu membangun compiler dua kali dengan PATH kosong. Proses berhenti jika byte kedua hasil berbeda. [Cara bootstrap dan batas kepercayaan seed](docs/SelfHosting.md) menjelaskan langkahnya.
+
+## WebAssembly dan platform lain
+
+Dari Linux x86-64 kamu bisa membangun program untuk platform lain tanpa C++ atau Node.js. Pilih satu perintah sesuai target.
+
+```sh
+./orku build --target wasm examples/wasm.ork -o build/squares.wasm
+./orku build --target arm64 examples/order.ork -o build/order-arm
+./orku build --target windows-x64 examples/order.ork -o build/order.exe
+./orku build --target macos-x64 examples/order.ork -o build/order-intel
+./orku build --target macos-arm64 examples/order.ork -o build/order-apple
+./orku build --target android-x64 examples/order.ork -o build/order-android
+```
+
+Jalankan `make portable` untuk membuat CLI setiap target. Ikuti [petunjuk platform](docs/Portable.md) untuk pemilihan arsitektur, izin eksekusi dan tanda tangan lokal macOS. [Modul WebAssembly](docs/WebAssembly.md) memerlukan mesin WASI Preview 1. Contoh kuadrat mencetak `Total 55` pada baris terakhir.
 
 ## Contoh program
 
@@ -144,14 +159,15 @@ Untuk database lokal, gunakan awalan `ORKU_PG` atau `ORKU_MY` dengan akhiran `_D
 ```sh
 make clean
 make test
-make vsix
+make test-wasm test-portable
+make test-editor vsix
 make test-live-db
 ```
 
-Tes memerlukan Python 3, Node.js 18+, readelf, OpenSSL 3, dan pustaka tabel di atas. Perintah terakhir memerlukan dua server database yang sudah disiapkan. [CI](.github/workflows/native.yml) menyediakannya dalam container sementara. Pasang `build/orku-ng.vsix` lewat **Install from VSIX** di VS Code. Untuk klien LSP lain, jalankan `node editors/vscode/lsp.js`. Pastikan `orku` ada di PATH atau atur `ORKU_BIN` ke path absolut.
+Tes utama memakai Python 3, readelf, OpenSSL 3 dan pustaka tabel di atas. Untuk tes Wasm dan portabel, pasang `python3 -m pip install wasmtime==51.0.0`. Hanya tes editor dan server bahasa VS Code yang memerlukan Node.js 18+. Perintah terakhir memerlukan dua server database yang sudah disiapkan. [CI](.github/workflows/native.yml) menyediakannya dalam container sementara. Pasang `build/orku-ng.vsix` lewat **Install from VSIX** di VS Code. Untuk klien LSP lain, jalankan `node editors/vscode/lsp.js`. Pastikan `orku` ada di PATH atau atur `ORKU_BIN` ke path absolut.
 
 ## Batas versi alpha
 
-Target saat ini Linux x86-64. Compiler belum menjamin keamanan memori atau performa setara Rust. Sebagian pemeriksaan tipe masih terjadi saat program berjalan. Arena Core dapat bertambah selama proses panjang. Profil System mengizinkan akses alamat dan syscall secara langsung. Jalankan hanya kode tepercaya.
+Fitur web, database, tugas paralel dan profil System pengguna masih terbatas pada Linux x86-64. Compiler belum menjamin keamanan memori atau performa setara Rust. Sebagian pemeriksaan tipe masih terjadi saat program berjalan. Arena Core dapat bertambah selama proses panjang. Profil System mengizinkan akses alamat dan syscall secara langsung. Jalankan hanya kode tepercaya.
 
 [Daftar pekerjaan berikutnya dan aturan perubahan](orku.md) · [Detail compiler](docs/SelfHosting.md)
