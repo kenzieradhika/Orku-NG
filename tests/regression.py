@@ -62,6 +62,34 @@ out n / 1
 out n % 9223372036854775807''',
     '6148914691236517205\n0\n1\n9223372036854775807\n0\n9223372036854775808\n18446744073709551615\n1\n')
 add('unsigned-zero', 'n: u64 := 18446744073709551615\nout n / 0', '', 1, 'R301')
+# Day 2. Invalid operands must fail before executing any output.
+for name, source in [
+    ('times-bool', 'true times { break }'),
+    ('times-text', '"x" times { break }'),
+    ('each-bool', 'true each n { break }'),
+    ('index-bool', 'out [1,2][true]'),
+    ('index-write-bool', 'x := [1,2]\nx[false] = 9'),
+    ('unary-bool', 'out -true'),
+    ('bool-sum', 'out true + true'),
+    ('bool-order', 'out true < false'),
+    ('and-skipped', 'out false and 1'),
+    ('or-skipped', 'out true or 1'),
+    ('and-left', 'out 1 and true'),
+    ('float-modulo', 'out 1.5 % 1.0'),
+]:
+    add(name, 'out "hidden"\n' + source, '', 2, 'E200')
+add('eof-operand', 'out 1 +', '', 2, 'E010')
+add('eof-body', 'when true {', '', 2, 'E010')
+add('eof-group', 'out (1', '', 2, 'E010')
+add('underflow', 'x: u64 := 0\nout x - 1', '', 1, 'R302')
+add('min-rem', 'out -9223372036854775808 % -1', '0\n')
+add('min-div', 'out -9223372036854775808 / -1', '', 1, 'R302')
+add('loop-state', '''0 times { out 0 }
+2 times {
+    [4,5] each n { out n }
+}
+9223372036854775806..9223372036854775807 each n { out n }''',
+    '4\n5\n4\n5\n9223372036854775806\n9223372036854775807\n')
 
 if __name__ == "__main__":
     results = [test(c, m) for c in cases for m in ('check', 'run')]

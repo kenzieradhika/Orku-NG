@@ -349,7 +349,10 @@ collection(c,tag,fields) -> {
         push(c)
         callUser(c,"appendValue",3)
         n = n+1
-        when tag==6 and not same(peek(c),end) { need(c,",") }
+        when tag==6 and not same(peek(c),end) {
+            when not byte(peek(c)) { errorAt(c,"E010",load(c),"List belum ditutup") }
+            need(c,",")
+        }
     }
     when wasm(c) { wPatch(fix,n) } otherwise { store(fix,n) }
     give tag
@@ -358,6 +361,8 @@ literalRangeError(c) -> {
     errorAt(c,"E201",load(c+320),"Literal di luar rentang")
 }
 coreAtom(c,hint) -> {
+    token := load(c)
+    when not byte(peek(c)) { errorAt(c,"E010",token,"Ekspresi belum lengkap") }
     kind := kindAt(c)
     s := take(c)
     when hint>=199 and (kind==2 or kind==5) { hint = 0 }
@@ -410,12 +415,15 @@ coreAtom(c,hint) -> {
     en := findSymbol(load(c+248),s)
     when en { give enumValue(c,en) }
     when same(s,"ask") {
+        when not byte(peek(c)) { errorAt(c,"E010",load(c),"Prompt ask belum lengkap") }
+        when kindAt(c)!=3 { errorAt(c,"E200",load(c),"Prompt ask harus literal String") }
         interpolate(c,take(c))
         one(c,"inputValue")
         give 3
     }
     when same(s,"(") {
         t := coreExpr(c,1,hint)
+        when not byte(peek(c)) { errorAt(c,"E010",load(c),"Kurung belum ditutup") }
         need(c,")")
         give t
     }
@@ -441,6 +449,7 @@ coreAtom(c,hint) -> {
             give emitBox(c,1,-9223372036854775808)
         }
         t := coreExpr(c,8,hint)
+        when t==2 { errorAt(c,"E200",token,"Tipe tidak cocok") }
         one(c,"negate")
         give t
     }
@@ -466,9 +475,12 @@ subscript(c) -> {
     } otherwise {
         need(c,"[")
         push(c)
-        coreExpr(c,1,1)
+        indexToken := load(c)
+        indexType := coreExpr(c,1,1)
+        when indexType and indexType!=1 { errorAt(c,"E200",indexToken,"Indeks harus Int") }
         push(c)
         callUser(c,"element",2)
+        when not byte(peek(c)) { errorAt(c,"E010",load(c),"Indeks belum ditutup") }
         need(c,"]")
     }
 }
@@ -527,13 +539,14 @@ coreExpr(c,minRank,hint) -> {
             next
         }
         when rank==2 or rank==3 {
+            requireTypeAt(c,2,t,opToken)
             one(c,"truth")
             code := 132
             when rank==2 { code = 133 }
             skip := conditional(c,code)
             wasConst := load(c+152)
             store(c+152,0)
-            coreExpr(c,rank+1,2)
+            requireTypeAt(c,2,coreExpr(c,rank+1,2),opToken)
             store(c+152,wasConst)
             one(c,"truth")
             resolve(c,skip,here(c))
@@ -546,6 +559,10 @@ coreExpr(c,minRank,hint) -> {
         when t>=200 and not same(op,"==") and not same(op,"!=") { errorAt(c,"E200",opToken,"Tipe tidak cocok") }
         right := coreExpr(c,rank+1,t)
         requireTypeAt(c,t,right,opToken)
+        when (t==2 or right==2) and not (same(op,"==") or same(op,"!=")) {
+            errorAt(c,"E200",opToken,"Tipe tidak cocok")
+        }
+        when (t==4 or right==4) and same(op,"%") { errorAt(c,"E200",opToken,"Modulo memerlukan integer") }
         combine(c,op)
         when rank<=5 { t = 2 }
         when same(op,"..") { t = 9 }
@@ -560,6 +577,7 @@ coreBody(c) -> {
     returns := 0
     loop {
         when eat(c,"}") { break }
+        when not byte(peek(c)) { errorAt(c,"E010",load(c),"Blok belum ditutup") }
         when coreStmt(c) { returns = 1 }
     }
     store(c+24,head)
@@ -800,9 +818,16 @@ lowerStmt(c,statementRow) -> {
             give 0
         }
     }
-    coreExpr(c,1,0)
-    when eat(c,"times") { iterate(c,1) } otherwise {
-        when eat(c,"each") { iterate(c,2) } otherwise {
+    sourceType := coreExpr(c,1,0)
+    loopToken := load(c)
+    when eat(c,"times") {
+        when sourceType and sourceType!=1 { errorAt(c,"E200",loopToken,"times memerlukan Int") }
+        iterate(c,1)
+    } otherwise {
+        when eat(c,"each") {
+            when sourceType and sourceType!=6 and sourceType!=9 { errorAt(c,"E200",loopToken,"each memerlukan List atau Range") }
+            iterate(c,2)
+        } otherwise {
             when load(c+288) and not load(c+136) and not load(c+80) { one(c,"displayResult") }
         }
     }
