@@ -1,4 +1,5 @@
 """Use the portable compiler for all stages after the initial bootstrap."""
+from diagnostics import verify
 from wasm import ROOT, Path, TemporaryDirectory, w, engine, invoke, cases, check
 
 seed = (ROOT/'build/orku.wasm').read_bytes()
@@ -62,3 +63,7 @@ with TemporaryDirectory() as tmp:
     (folder/'a.ork').write_text('use "main.ork"')
     assert invoke(cc,folder,['check','main.ork'])[2].startswith(b'E105')
 print('Mutation, restoration, cross-target compiler parity, REPL, WASI file access and imports passed')
+
+with TemporaryDirectory() as tmp:
+    verify(lambda args: invoke(cc,Path(tmp),args), Path(tmp))
+print('WASI diagnostic parity passed')
