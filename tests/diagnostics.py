@@ -5,6 +5,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = [
+    ('x: u8 := 256', 'E201', 1, 10, 'Literal di luar rentang'),
+    ('out 9223372036854776s', 'E201', 1, 5, 'Literal di luar rentang'),
+    ('out 9223372036854775808', 'E201', 1, 5, 'Literal di luar rentang'),
     ('out "x', 'E001', 1, 5, 'Teks string belum ditutup'),
     ('out unknown', 'E101', 1, 5, 'Nama tidak dikenal unknown'),
     ('out 1 + true', 'E200', 1, 7, 'Tipe tidak cocok. Int dan Bool tidak cocok'),

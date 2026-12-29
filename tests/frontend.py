@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import json
 from run import ROOT
-from regression import cases as regression
+from regression import frontend_cases as regression
 
 
 def run(*args, status=0):

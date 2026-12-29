@@ -13,6 +13,8 @@ rtFail(code) -> {
 }
 pool(n) -> {
     n = (n + 7) / 8 * 8
+    session := load(33554832)
+    when session { give commandAlloc(session,n) }
     p := load(33554432)
     when p + n > load(33554440) {
         size := 65536
@@ -86,7 +88,7 @@ printValue(v) -> {
 inputValue(prompt) -> {
     when load(33554496) { throwText("R309 ask tidak tersedia dalam tugas") }
     writeText(1, render(prompt))
-    start := pool(65536)
+    start := lineBuffer()
     n := 0
     loop {
         k := sys(0, 0, start + n, 1, 0, 0, 0)
@@ -95,14 +97,16 @@ inputValue(prompt) -> {
             break
         }
         when byte(start + n) == 10 {
-            poke(start + n, 0)
-            when n > 0 and byte(start + n - 1) == 13 { poke(start + n - 1, 0) }
+            when n > 0 and byte(start + n - 1) == 13 { n = n-1 }
             break
         }
         n = n + 1
         when n >= 65535 { rtFail("R305") }
     }
-    give box(3, start)
+    result := pool(n+1)
+    moveBytes(result,start,n)
+    poke(result+n,0)
+    give box(3,result)
 }
 convert(v) -> {
     s := val(v)
@@ -123,9 +127,15 @@ convert(v) -> {
 }
 fileValue(v) -> {
     when load(v) != 3 { rtFail("E200") }
-    p := pool(1048576)
-    when readSource(val(v), p, 1048576) < 0 { give 0 }
-    give box(3, p)
+    // Synchronous read. Only the exact result escapes the scratch buffer.
+    buf := load(33554816)
+    when not buf { buf = alloc(1048576) store(33554816,buf) }
+    n := readSource(val(v),buf,1048576)
+    when n<0 { give 0 }
+    p := pool(n+1)
+    moveBytes(p,buf,n)
+    poke(p+n,0)
+    give box(3,p)
 }
 countValue(v) -> {
     when load(v) == 6 { give box(1, load(val(v))) }
@@ -244,6 +254,22 @@ opValue(a, b, op) -> {
         give bounded(t,x*y)
     }
     when y == 0 { rtFail("R301") }
+    when t==164 and (x<0 or y<0) {
+        // Signed System division is safe on half the unsigned dividend.
+        // Doubling its quotient leaves at most one correction.
+        q := 0
+        r := x
+        when y<0 {
+            when x<0 and x>=y { q = 1 r = x-y }
+        } otherwise {
+            half := (x- -9223372036854775808)/2+4611686018427387904
+            q = (half/y)*2
+            r = x-q*y
+            when r<0 or r>=y { q = q+1 r = r-y }
+        }
+        when same(op,"/") { give box(t,q) }
+        give box(t,r)
+    }
     when x == -9223372036854775808 and y == -1 {
         when same(op, "%") { give box(t,0) }
         rtFail("R302")

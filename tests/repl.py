@@ -26,4 +26,5 @@ session('type Buku {\n nama String\n}\n[Buku {nama: "Orku"}]\n1..3\n',
         '[Buku {nama: "Orku"}]\n1..3\n')
 session("x := [1,\n2]\nx[0] = 9\nx\n", "[9, 2]\n")
 session("out )\n1 + 2\n", "3\n", ["E010"])
+session('dua(n: Int): Int -> n * 2\nnama := ["Ayu",\n"Rio"]\n:cancel\ntiga(n: Int): Int -> n * 3\nnama\ndua(tiga(4))\n:reset\ndua(n: Int): Int -> n + 1\ndua(3)', '["Ayu", "Rio"]\n24\n4\n')
 print("REPL sessions passed")

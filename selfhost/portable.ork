@@ -154,12 +154,13 @@ portableOutput(c,dest) -> {
 portableRepl() -> {
     current := alloc(8388608)
     spare := alloc(8388608)
-    defs := ""
+    defs := alloc(16)
     pending := ""
     c := newCompiler("<repl>")
     code := alloc(16777216)
     stackBase := alloc(8388608)
     loop {
+        when not byte(pending) { resetCommand() }
         line := readLineFD(0)
         when not line {
             when byte(pending) { writeText(2,"E010  input belum lengkap\n") give 2 }
@@ -167,16 +168,16 @@ portableRepl() -> {
         }
         when same(line,":quit") { give 0 }
         when same(line,":cancel") { pending = "" next }
-        when same(line,":reset") { defs = "" pending = "" store(current+8,0) next }
+        when same(line,":reset") { poke(defs+8,0) pending = "" store(current+8,0) next }
         when same(line,":vars") { showVars(current) next }
         pending = cat(pending,cat(line,"\n"))
         when incomplete(pending) { next }
         store(spare,32) store(spare+8,0) store(spare+16,0) store(spare+24,0)
         store(c+8,code) store(c+456,stackBase)
         store(c+448,1) store(c+288,1) store(c+296,current) store(c+304,spare)
-        compile(c,cat(defs,pending))
+        compile(c,cat(defs+8,pending))
         vmRun(c,load(c+464))
-        when load(spare+24) { defs = cat(defs,pending) }
+        when load(spare+24) { defs = saveDefinitions(defs,pending) }
         tmp := current
         current = spare
         spare = tmp

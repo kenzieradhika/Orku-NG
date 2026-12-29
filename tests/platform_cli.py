@@ -47,6 +47,7 @@ print(target,len(cases),'check, run and standalone cases passed')
 with TemporaryDirectory() as tmp:
     folder = Path(tmp)
     invoke(cli,"check","--stdin","demo.ork",stdin="out 1\n")
+    invoke(cli,'repl',stdin='dua(n: Int): Int -> n * 2\nnama := ["Ayu",\n"Rio"]\n:cancel\ntiga(n: Int): Int -> n * 3\nnama\ndua(tiga(4))\n:reset\ndua(n: Int): Int -> n + 1\ndua(3)',output=b'["Ayu", "Rio"]\n24\n4\n')
     invoke(cli,'repl',stdin='x := 7\nx * 9\n',output=b'63\n')
     for lib in ['http','web','sqlite','mysql','postgres']:
         invoke(cli,'check','--stdin','demo.ork',stdin='use '+lib,status=2,diag='E022')

@@ -90,13 +90,63 @@ displayValue(v,nested) -> {
 }
 displayResult(v) -> { when v { lineText(displayValue(v,0)) } }
 recordName(v,name) -> { store(v+16,name) give v }
+// Only REPL commands opt in. Each slab stores next, capacity and used.
+// The cursor points at the link to the active slab. Reset only after
+// sessionSave copied live values and the complete input was consumed.
+commandAlloc(state,n) -> {
+    link := load(state+8)
+    loop {
+        p := load(link)
+        when not p {
+            size := 65536
+            loop { when size>=n { break } size = size*2 }
+            p = alloc(24+size)
+            store(p+8,size)
+            store(link,p)
+        }
+        used := load(p+16)
+        when used+n<=load(p+8) {
+            store(state+8,link)
+            store(p+16,used+n)
+            give p+24+used
+        }
+        link = p
+    }
+}
+resetCommand() -> {
+    state := load(33554832)
+    when not state {
+        state = alloc(16)
+        store(33554832,state)
+    }
+    p := load(state)
+    loop {
+        when not p { break }
+        n := load(p+16)
+        loop {
+            when not n { break }
+            n = n-8
+            store(p+24+n,0)
+        }
+        store(p+16,0)
+        p = load(p)
+    }
+    store(state+8,state)
+}
+// Borrowed until the next synchronous read. REPL and ask copy live data.
+lineBuffer() -> {
+    buf := load(33554824)
+    when not buf { buf = alloc(65536) store(33554824,buf) }
+    give buf
+}
 readLineFD(fd) -> {
-    buf := pool(65536)
+    buf := lineBuffer()
     i := 0
     loop {
         n := sys(0,fd,buf+i,1,0,0,0)
         when n<=0 {
             when not i { give 0 }
+            poke(buf+i,0)
             give buf
         }
         when byte(buf+i)==10 { poke(buf+i,0) give buf }
