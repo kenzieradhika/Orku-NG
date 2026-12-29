@@ -30,6 +30,10 @@ librarySpec(mod) -> {
 }
 registerLibrary(c,name) -> {
     when same(name,"sqlite") or same(name,"postgres") or same(name,"mysql") or same(name,"web") { store(c+368,1) }
+    when limited(c) and (load(c+368) or same(name,"http") or same(name,"time") or same(name,"random")) {
+        when load(c+448) { err(c,"E022") }
+        err(c,"E021")
+    }
     spec := librarySpec(name)
     when not spec { err(c,"E101") }
     target := reserve(c,length(spec)+1)
@@ -44,6 +48,10 @@ registerLibrary(c,name) -> {
 libraryCall(c,entry,n) -> {
     need(c,".")
     method := identifier(c)
+    when limited(c) and same(load(entry),"file") and not same(method,"read") {
+        when wasm(c) or not (same(method,"create") or same(method,"exists")) { err(c,"E106") }
+    }
+    when limited(c) and same(load(entry),"os") and not same(method,"args") { err(c,"E106") }
     p := load(entry+24)
     loop {
         when not byte(p) { err(c,"E101") }

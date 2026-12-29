@@ -1,0 +1,189 @@
+// Portable Core execution. Instructions are private to one compilation.
+// Each consists of opcode, operand and auxiliary word. Never deserialize
+// instructions or pointers from user input. System code is excluded.
+vmEmit(c,op,x,y) -> {
+    pc := here(c)
+    when pc>16777216-24 { abortBuild(c,"portable instruction limit") }
+    p := load(c+8)+pc
+    store(p,op) store(p+8,x) store(p+16,y)
+    store(c+16,pc+24)
+    give pc+8
+}
+vmCall(c,name,n) -> {
+    fn := findSymbol(load(c+32),name)
+    when fn {
+        arity(c,n,load(fn+24))
+        give vmEmit(c,7,load(fn+16),n)
+    }
+    when byte(name)==95 and byte(name+1)==95 {
+        fix := vmEmit(c,7,0,n)
+        symbol(c,c+40,name,fix,n)
+        give 0
+    }
+    when same(name,"convert") or same(name,"asText") or same(name,"countValue") { arity(c,n,1) }
+    give vmEmit(c,8,name,n)
+}
+vmRuntime(name,p) -> {
+    a := load(p)
+    b := load(p+8)
+    d := load(p+16)
+    m := load(p+24)
+    sig := load(p+32)
+    when same(name,"box") { give box(a,b) }
+    when same(name,"vectorValue") { give vectorValue(a,b) }
+    when same(name,"appendValue") { give appendValue(a,b,d) }
+    when same(name,"opValue") { give opValue(a,b,d) }
+    when same(name,"duplicate") { give duplicate(a) }
+    when same(name,"element") { give element(a,b) }
+    when same(name,"member") { give member(a,b) }
+    when same(name,"recordName") { give recordName(a,b) }
+    when same(name,"storeValue") {
+        when b==33554448 { vmFile(a) give 0 }
+        when b==33554456 { vmLine(a) give 0 }
+        storeValue(a,b)
+        give 0
+    }
+    when same(name,"loadWord") { give loadWord(a) }
+    when same(name,"readFloat") { give readFloat(a) }
+    when same(name,"asText") { give asText(a) }
+    when same(name,"convert") { give convert(a) }
+    when same(name,"countValue") { give countValue(a) }
+    when same(name,"inputValue") { give inputValue(a) }
+    when same(name,"printValue") { printValue(a) give 0 }
+    when same(name,"stopValue") { stopValue(a) }
+    when same(name,"truth") { give truth(a) }
+    when same(name,"asBool") { give asBool(a) }
+    when same(name,"negBool") { give negBool(a) }
+    when same(name,"negate") { give negate(a) }
+    when same(name,"optionPresent") { give optionPresent(a) }
+    when same(name,"optionDefault") { give optionDefault(a,b) }
+    when same(name,"newIter") { give newIter(a,b) }
+    when same(name,"advanceIter") { give advanceIter(a) }
+    when same(name,"rtFail") { rtFail(a) }
+    when same(name,"textAPI") { give textAPI(a,b,d,m,sig) }
+    when same(name,"mathAPI") { give mathAPI(a,b,d,m,sig) }
+    when same(name,"fileAPI") { give fileAPI(a,b,d,m,sig) }
+    when same(name,"pathAPI") { give pathAPI(a,b,d,m,sig) }
+    when same(name,"osAPI") { give osAPI(a,b,d,m,sig) }
+    when same(name,"listAPI") { give listAPI(a,b,d,m,sig) }
+    when same(name,"jsonAPI") { give jsonAPI(a,b,d,m,sig) }
+    when same(name,"base64API") { give base64API(a,b,d,m,sig) }
+    when same(name,"hexAPI") { give hexAPI(a,b,d,m,sig) }
+    when same(name,"urlAPI") { give urlAPI(a,b,d,m,sig) }
+    when same(name,"sessionSave") { sessionSave(a,b,d,m) give 0 }
+    when same(name,"displayResult") { displayResult(a) give 0 }
+    writeText(2,name)
+    rtFail("E106")
+}
+// Upward-growing stack. Parameters reside below the saved frame and
+// return pc. The frame saves the caller's pre-argument stack pointer.
+vmRun(c,entry) -> {
+    code := load(c+8)
+    pc := code+entry
+    base := load(c+456)
+    when not base { base = alloc(8388608) store(c+456,base) }
+    limit := base+8388544
+    frame := base
+    sp := base+24
+    acc := 0
+    loop {
+        op := load(pc)
+        x := load(pc+8)
+        y := load(pc+16)
+        pc = pc+24
+        when op==1 { acc = x next }
+        when op==2 {
+            when sp>=limit { rtFail("R304") }
+            store(sp,acc) sp = sp+8 next
+        }
+        when op==3 or op==4 {
+            slot := frame+16-x
+            when x>0 { slot = frame+8-x }
+            when op==3 { acc = load(slot) } otherwise { store(slot,acc) }
+            next
+        }
+        when op==5 or op==6 or op==9 {
+            when op==5 or (op==6 and not acc) or (op==9 and acc) { pc = code+x }
+            next
+        }
+        when op==7 {
+            when sp+24>=limit { rtFail("R304") }
+            store(sp,frame) store(sp+8,pc) store(sp+16,sp-y*8)
+            frame = sp sp = sp+24 pc = code+x next
+        }
+        when op==8 {
+            sp = sp-y*8
+            acc = vmRuntime(x,sp)
+            next
+        }
+        when op==10 {
+            sp = sp+x
+            when sp>=limit { rtFail("R304") }
+            next
+        }
+        when op==11 {
+            when frame==base { give 0 }
+            sp = load(frame+16) pc = load(frame+8) frame = load(frame)
+            next
+        }
+        abortBuild(c,"bad portable instruction")
+    }
+}
+portableOutput(c,dest) -> {
+    when same(dest,"-") { give not writeBytes(1,load(c+8),here(c)) }
+    fd := sys(2,dest,193,384,0,0,0)
+    when fd<0 {
+        prior := alloc(here(c)+1)
+        when readSource(dest,prior,here(c)+1)==here(c) {
+            i := 0
+            loop {
+                when i==here(c) { give 0 }
+                when byte(prior+i)!=byte(load(c+8)+i) { break }
+                i = i+1
+            }
+        }
+        abortBuild(c,"expected a new output file")
+    }
+    ok := writeBytes(fd,load(c+8),here(c))
+    when (portableHost()==2 or portableHost()==4) and not wasm(c) and not pe(c) and not darwin(c) {
+        when sys(91,fd,448,0,0,0,0)!=0 { ok = 0 }
+    }
+    when sys(3,fd,0,0,0,0,0) or not ok { abortBuild(c,"cannot write module") }
+    give 0
+}
+portableRepl() -> {
+    current := alloc(8388608)
+    spare := alloc(8388608)
+    defs := ""
+    pending := ""
+    c := newCompiler("<repl>")
+    code := alloc(16777216)
+    stackBase := alloc(8388608)
+    loop {
+        line := readLineFD(0)
+        when not line {
+            when byte(pending) { writeText(2,"E010  input belum lengkap\n") give 2 }
+            give 0
+        }
+        when same(line,":quit") { give 0 }
+        when same(line,":cancel") { pending = "" next }
+        when same(line,":reset") { defs = "" pending = "" store(current+8,0) next }
+        when same(line,":vars") { showVars(current) next }
+        pending = cat(pending,cat(line,"\n"))
+        when incomplete(pending) { next }
+        store(spare,32) store(spare+8,0) store(spare+16,0) store(spare+24,0)
+        store(c+8,code) store(c+456,stackBase)
+        store(c+448,1) store(c+288,1) store(c+296,current) store(c+304,spare)
+        compile(c,cat(defs,pending))
+        vmRun(c,load(c+464))
+        when load(spare+24) { defs = cat(defs,pending) }
+        tmp := current
+        current = spare
+        spare = tmp
+        pending = ""
+        end := load(c+64)
+        p := c
+        loop { when p>=end { break } store(p,0) p = p+8 }
+        store(c+64,c+512) store(c+56,"<repl>") store(c+88,runtimeSource())
+    }
+}

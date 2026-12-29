@@ -1,0 +1,107 @@
+use "parser.ork"
+use file
+use string
+
+// Import names are relative to the file that contains the use statement.
+struct Units {
+    loaded[String]
+    imports[Ast]
+    declarations[Ast]
+}
+
+localPath(parent: String, quoted: String): String -> {
+    path := ""
+    folder := ""
+    0 .. len(parent) - 1 each n {
+        ch := string.at(parent, n)
+        path = path + ch
+        when ch == "/" { folder = path }
+    }
+    name := ""
+    part := ""
+    1 .. len(quoted) - 2 each n {
+        c := string.at(quoted, n)
+        when c == "\\" or c == ":" { syntaxError() }
+        when c == "/" {
+            when part == "" or part == ".." or part == "." { syntaxError() }
+            part = ""
+        } otherwise {
+            part = part + c
+        }
+        name = name + c
+    }
+    when len(part) < 5 { syntaxError() }
+    suffix := ""
+    len(part) - 4 .. len(part) - 1 each n { suffix = suffix + string.at(part, n) }
+    when suffix != ".ork" { syntaxError() }
+    give folder + name
+}
+
+loadUnit(path: String, pending: [String], previous: Units): Units -> {
+    when len(pending) >= 64 { syntaxError() }
+    pending each ancestor {
+        when path == ancestor { syntaxError() }
+    }
+    previous.loaded each done {
+        when path == done { give previous }
+    }
+    source := file.read(path) else {
+        out "E101"
+        stop 2
+    }
+    tree := parseSource(source)
+    units := previous
+    used: [String] := []
+    i := 1
+    loop {
+        when i >= len(tree) or tree[i].op != "use" { break }
+        name := tree[i].text
+        used each key {
+            when key == name {
+                out "E102"
+                stop 2
+            }
+        }
+        used = used + [name]
+        when string.at(name, 0) == "\"" {
+            units = loadUnit(localPath(path, name), pending + [path], units)
+        } otherwise {
+            exists := false
+            units.imports each entry {
+                when entry.text == name { exists = true }
+            }
+            when not exists { units.imports = units.imports + [tree[i]] }
+        }
+        i = i + 1
+    }
+    j := i
+    loop {
+        when j >= len(tree) { break }
+        kind := tree[j].op
+        when kind == "use" or (len(pending) != 0 and kind != "type" and kind != "fn") { syntaxError() }
+        j = j + tree[j].width
+    }
+    // Add whole subtrees in balanced batches to avoid quadratic concatenation.
+    units.declarations = units.declarations + nodeRange(tree, i, len(tree))
+    units.loaded = units.loaded + [path]
+    give units
+}
+
+nodeRange(tree: [Ast], begin: Int, end: Int): [Ast] -> {
+    when begin == end { give [] }
+    when begin + 1 == end { give [tree[begin]] }
+    mid := begin + (end - begin) / 2
+    give nodeRange(tree, begin, mid) + nodeRange(tree, mid, end)
+}
+
+loadProgram(path: String): [Ast] -> {
+    initial := Units {
+        loaded: []
+        imports: []
+        declarations: []
+    }
+    units := loadUnit(path, [], initial)
+    result := leaf("root", "", 0).tree + units.imports + units.declarations
+    result[0].width = len(result)
+    give result
+}

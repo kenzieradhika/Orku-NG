@@ -1,6 +1,5 @@
 sessionBegin(c) -> {
-    arg(c,load(c+288))
-    callUser(c,"sessionMap",1)
+    when not load(c+448) { arg(c,load(c+288)) callUser(c,"sessionMap",1) }
     e := load(load(c+296)+8)
     loop {
         when not e { break }
@@ -81,16 +80,7 @@ repl() -> {
         when same(line,":cancel") { pending = "" next }
         when same(line,":reset") { store(current+8,0) pending = "" defs = "" next }
         when same(line,":vars") {
-            e := load(current+8)
-            loop {
-                when not e { break }
-                writeText(1,load(e))
-                writeText(1," : ")
-                writeText(1,valueName(load(e+24)%1000))
-                writeText(1," = ")
-                lineText(displayValue(load(e+16),0))
-                e = load(e+8)
-            }
+            showVars(current)
             next
         }
         pending = cat(pending,cat(line,"\n"))
@@ -121,5 +111,17 @@ repl() -> {
             spare = tmp
         }
         pending = ""
+    }
+}
+showVars(current) -> {
+    e := load(current+8)
+    loop {
+        when not e { break }
+        writeText(1,load(e))
+        writeText(1," : ")
+        writeText(1,valueName(load(e+24)%1000))
+        writeText(1," = ")
+        lineText(displayValue(load(e+16),0))
+        e = load(e+8)
     }
 }

@@ -1,0 +1,9 @@
+kuadrat(x: Int): Int -> x * x
+
+total := 0
+1 .. 5 each angka {
+    nilai := kuadrat(angka)
+    out "{angka} × {angka} = {nilai}"
+    total = total + nilai
+}
+out "Total {total}"

@@ -1,6 +1,21 @@
 // Local source modules share definitions. Use device/inode identity so
 // alternate spellings and symlinks cannot evade cycle detection.
 moduleKey(path) -> {
+    when portableHost() {
+        // Collapse repeated ./ segments before looking for recursive imports.
+        key := pool(length(path)+1)
+        q := key
+        loop {
+            when not byte(path) { give key }
+            when (q==key or byte(q-1)==47) and byte(path)==46 and byte(path+1)==47 {
+                path = path+2
+                next
+            }
+            poke(q,byte(path))
+            q = q+1
+            path = path+1
+        }
+    }
     st := pool(144)
     when sys(4,path,st,0,0,0,0)!=0 or fileMode(st)!=8 { give 0 }
     give cat(intText(load(st)),cat("/",intText(load(st+8))))
@@ -52,10 +67,10 @@ importModule(c) -> {
 sourceLocation(c,line) -> {
     raw(c,load(c+56))
     push(c)
-    arg(c,33554448)
+    locationArg(c,33554448)
     callUser(c,"storeValue",2)
     arg(c,line)
-    arg(c,33554456)
+    locationArg(c,33554456)
     callUser(c,"storeValue",2)
 }
 fileExists(path) -> { give sys(21,path,0,0,0,0,0)==0 }
@@ -162,7 +177,7 @@ benchmark(path,runs) -> {
     give 0
 }
 usage(fd) -> {
-    writeText(fd,"Usage: orku build [file.ork] [-o target] | run [file.ork] [args...] | check [file.ork] | ir file.ork\n")
+    writeText(fd,"Usage: orku build [file.ork] [--target wasm|arm64|windows-x64|macos-x64|macos-arm64|android-x64] [-o target] | run [file.ork] [args...] | check [file.ork] | ir file.ork\n")
     writeText(fd,"       orku new name | init | repl | doctor | explain code | test [directory] | debug file.ork\n")
     writeText(fd,"       orku fmt [--check|--write] [file.ork|-] | lint [file.ork] | doc file.ork | bench [file.ork] [--runs N]\n")
     writeText(fd,"       orku add module.ork | install | pack module.ork version --registry dir | list --registry dir\n")

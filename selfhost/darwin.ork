@@ -1,0 +1,16 @@
+// Darwin BSD calls. The backend converts carry-set errors to negative errno.
+macSys(id,a,b,d,e,f,g) -> {
+    when id==60 { give kernelCall(1,a,0,0,0,0,0) }
+    when id==9 { give kernelCall(197,0,b,3,4098,-1,0) }
+    when id==11 { give kernelCall(73,a,b,0,0,0,0) }
+    when id==0 { give kernelCall(3,a,b,d,0,0,0) }
+    when id==1 { give kernelCall(4,a,b,d,0,0,0) }
+    when id==2 {
+        when b==0 { give kernelCall(5,a,0,0,0,0,0) }
+        when b==193 { give kernelCall(5,a,2561,d,0,0,0) }
+        give -1
+    }
+    when id==3 { give kernelCall(6,a,0,0,0,0,0) }
+    when id==21 { give kernelCall(33,a,b,0,0,0,0) }
+    give -38
+}

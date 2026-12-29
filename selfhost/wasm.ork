@@ -1,0 +1,347 @@
+// WebAssembly 1, WASI preview 1. Compiler state after the native fields:
+// 384 target, 392 data, 400 data length, 408 function table, 416 count,
+// 424 arity (also accumulator local), 432 block depth, 440 max arity.
+// Fixed-width LEB slots allow forward references without moving code.
+wasm(c) -> load(c+384)
+wu(c,n) -> {
+    loop {
+        when n<128 { emit(c,n) give 0 }
+        emit(c,128+(n%128))
+        n = n/128
+    }
+}
+wPatch(p,n) -> {
+    i := 0
+    loop {
+        when i==4 { poke(p+i,n) give 0 }
+        poke(p+i,128+(n%128))
+        n = n/128
+        i = i+1
+    }
+}
+wSlot(c) -> {
+    p := load(c+8)+here(c)
+    word32(c,0)
+    emit(c,0)
+    give p
+}
+wSize(c,p) -> wPatch(p,load(c+8)+here(c)-p-5)
+wNumber(c,n) -> {
+    loop {
+        when n>= -64 and n<64 { emit(c,(n+128)%128) give 0 }
+        r := (n%128+128)%128
+        emit(c,r+128)
+        n = (n-r)/128
+    }
+}
+wGet(c,i) -> { emit(c,32) wu(c,load(c+424)+i) }
+wSet(c,i) -> { emit(c,33) wu(c,load(c+424)+i) }
+wConst(c,n) -> { emit(c,66) wNumber(c,n) wSet(c,0) }
+wLocal(c,op,offset) -> {
+    idx := load(c+424)+3-offset/8
+    when offset>0 { idx = load(c+424)+1-offset/8 }
+    when op==139 { emit(c,32) wu(c,idx) wSet(c,0) }
+    otherwise { wGet(c,0) emit(c,33) wu(c,idx) }
+}
+wData(c,s,quoted) -> {
+    base := load(c+400)
+    i := base
+    loop {
+        when i>=16777216 { abortBuild(c,"Wasm data limit") }
+        x := byte(s)
+        when not x or (quoted and x==34) { break }
+        when quoted and x==92 {
+            s = s+1
+            x = byte(s)
+            when x==110 { x = 10 }
+            when x==116 { x = 9 }
+            when x==114 { x = 13 }
+        }
+        poke(load(c+392)+i,x)
+        i = i+1
+        s = s+1
+    }
+    store(c+400,i+1)
+    wConst(c,4194560+base)
+}
+wOpen(c,op) -> {
+    emit(c,op) emit(c,64)
+    store(c+432,load(c+432)+1)
+}
+wEnd(c) -> {
+    emit(c,11)
+    store(c+432,load(c+432)-1)
+}
+wTest(c,op) -> {
+    wGet(c,0) emit(c,80)
+    when op==132 { emit(c,69) }
+    wOpen(c,4)
+}
+alternative(c,skip) -> {
+    when wasm(c) { emit(c,5) give 0 }
+    done := jump(c)
+    resolve(c,skip,here(c))
+    give done
+}
+startLoop(c) -> {
+    when not wasm(c) { give here(c) }
+    wOpen(c,2)
+    wOpen(c,3)
+    give load(c+432)
+}
+wBranch(c,depth,extra) -> {
+    emit(c,12) wu(c,load(c+432)-depth+extra)
+}
+finishLoop(c,start) -> {
+    when wasm(c) { wBranch(c,start,0) wEnd(c) wEnd(c) }
+    otherwise { resolve(c,jump(c),start) }
+}
+returnValue(c) -> {
+    when arm(c) { give armReturn(c) }
+    when load(c+448) { give vmEmit(c,11,0,0) }
+    when wasm(c) { wGet(c,0) emit(c,15) }
+    otherwise { emit(c,201) emit(c,195) }
+}
+wStart(c) -> {
+    i := load(c+416)
+    when i>=65536 { abortBuild(c,"too many Wasm functions") }
+    rec := load(c+408)+i*16
+    store(rec,here(c))
+    store(c+416,i+1)
+    wSlot(c)
+    emit(c,1)
+    wSlot(c)
+    emit(c,126)
+    give rec
+}
+wParams(c,n) -> {
+    when not wasm(c) { give 0 }
+    when n>256 { abortBuild(c,"too many Wasm parameters") }
+    store(c+424,n)
+    when n>load(c+440) { store(c+440,n) }
+    store(load(c+408)+load(c+416)*16-8,n)
+}
+wFinish(c,rec) -> {
+    when load(c+432) { abortBuild(c,"unbalanced Wasm block") }
+    emit(c,66) emit(c,0) emit(c,11)
+    p := load(c+8)+load(rec)
+    wSize(c,p)
+    wPatch(p+6,4+load(c+48)/8)
+}
+wCall(c,name,n) -> {
+    emit(c,16)
+    symbol(c,c+40,name,wSlot(c),n)
+    wSet(c,0)
+}
+wIndex(c,offset) -> {
+    lo := 0
+    hi := load(c+416)
+    loop {
+        when lo>=hi { abortBuild(c,"bad Wasm function offset") }
+        mid := (lo+hi)/2
+        at := load(load(c+408)+mid*16)
+        when at==offset { give mid+7 }
+        when at<offset { lo = mid+1 } otherwise { hi = mid }
+    }
+}
+wBinary(c,op) -> {
+    wGet(c,0)
+    when same(op,"+") { emit(c,124) }
+    when same(op,"-") { emit(c,125) }
+    when same(op,"*") { emit(c,126) }
+    when same(op,"/") { emit(c,127) }
+    when same(op,"%") { emit(c,129) }
+    when precedence(op)<=4 {
+        when same(op,"==") { emit(c,81) }
+        when same(op,"!=") { emit(c,82) }
+        when same(op,"<") { emit(c,83) }
+        when same(op,">") { emit(c,85) }
+        when same(op,"<=") { emit(c,87) }
+        when same(op,">=") { emit(c,89) }
+        emit(c,173)
+    }
+    wSet(c,0)
+}
+// Test |a| > limit / |b| with unsigned division, including INT64_MIN.
+wMagnitude(c,i) -> {
+    emit(c,66) emit(c,0) wGet(c,i) emit(c,125)
+    wGet(c,i) wGet(c,i) emit(c,66) emit(c,0) emit(c,83) emit(c,27)
+}
+wOverflow(c,signed) -> {
+    wSet(c,2) wSet(c,1)
+    wGet(c,2) emit(c,80) emit(c,4) emit(c,126)
+    emit(c,66) emit(c,0) emit(c,5)
+    when signed {
+        wMagnitude(c,1)
+        emit(c,66) wNumber(c,-9223372036854775808)
+        emit(c,66) wNumber(c,9223372036854775807)
+        wGet(c,1) wGet(c,2) emit(c,133) emit(c,66) emit(c,0) emit(c,83) emit(c,27)
+        wMagnitude(c,2)
+    } otherwise {
+        wGet(c,1) emit(c,66) wNumber(c,-1) wGet(c,2)
+    }
+    emit(c,128) emit(c,86) emit(c,173) emit(c,11)
+    wSet(c,0)
+}
+wIntrinsic(c,name,n) -> {
+    when same(name,"runtimeSource") or same(name,"stack") {
+        arity(c,n,0)
+        when same(name,"stack") { wCall(c,"portableStack",0) } otherwise { wConst(c,4194560) }
+        give 1
+    }
+    when same(name,"sys") { arity(c,n,7) wCall(c,"portableSys",7) give 1 }
+    when same(name,"signedOverflow") or same(name,"unsignedOverflow") {
+        arity(c,n,2) wOverflow(c,same(name,"signedOverflow")) give 1
+    }
+    when same(name,"fop") {
+        arity(c,n,3)
+        wSet(c,3) wSet(c,2) wSet(c,1)
+        k := 0
+        loop {
+            when k>=4 { give 1 }
+            wGet(c,1) emit(c,66) emit(c,k) emit(c,81) wOpen(c,4)
+            wGet(c,2) emit(c,191) wGet(c,3) emit(c,191)
+            emit(c,160+k) emit(c,189) wSet(c,0) wEnd(c)
+            k = k+1
+        }
+    }
+    when same(name,"byte") or same(name,"load") {
+        arity(c,n,1) emit(c,167)
+        when same(name,"byte") { emit(c,49) } otherwise { emit(c,41) }
+        emit(c,0) emit(c,0) wSet(c,0) give 1
+    }
+    when same(name,"poke") or same(name,"store") {
+        arity(c,n,2) wSet(c,0) emit(c,167) wGet(c,0)
+        when same(name,"poke") { emit(c,60) } otherwise { emit(c,55) }
+        emit(c,0) emit(c,0) give 1
+    }
+    give 0
+}
+// Import wrappers keep i32 handles and addresses at the WASI boundary.
+wImportName(i) -> {
+    when i==0 { give "fd_read" }
+    when i==1 { give "fd_write" }
+    when i==2 { give "fd_close" }
+    when i==3 { give "args_sizes_get" }
+    when i==4 { give "args_get" }
+    when i==5 { give "proc_exit" }
+    give "path_open"
+}
+wSignature(i) -> {
+    when i<2 { give "iiii" }
+    when i==2 or i==5 { give "i" }
+    when i==6 { give "iiiiillii" }
+    give "ii"
+}
+wHost(c,name,n) -> {
+    when not wasm(c) { give 0 }
+    when same(name,"portableHost") { emit(c,66) emit(c,1) emit(c,15) }
+    when same(name,"wasiGrow") {
+        emit(c,32) emit(c,0) emit(c,167) emit(c,64) emit(c,0)
+        emit(c,172) emit(c,15)
+    }
+    i := 0
+    loop {
+        when i>=7 { give 0 }
+        when same(name,cat("wasi_",wImportName(i))) {
+            sig := wSignature(i)
+            arity(c,n,length(sig))
+            j := 0
+            loop {
+                when j>=n { break }
+                emit(c,32) emit(c,j)
+                when byte(sig+j)==105 { emit(c,167) }
+                j = j+1
+            }
+            emit(c,16) emit(c,i)
+            when i==5 { emit(c,0) } otherwise { emit(c,173) emit(c,15) }
+            give 1
+        }
+        i = i+1
+    }
+}
+wBytes(c,p,n) -> {
+    when n>16777216-here(c) { abortBuild(c,"Wasm module too large") }
+    moveBytes(load(c+8)+here(c),p,n)
+    store(c+16,here(c)+n)
+}
+wName(c,s) -> { wu(c,length(s)) wBytes(c,s,length(s)) }
+wSection(c,id) -> { emit(c,id) give wSlot(c) }
+wInit(c,rt,n) -> {
+    store(c+392,alloc(16777216))
+    store(c+408,alloc(1048576))
+    when load(c+96) { moveBytes(load(c+392),rt,n) store(c+400,n+1) }
+}
+wModule(c) -> {
+    code := load(c+8)
+    size := here(c)
+    store(c+8,alloc(16777216))
+    store(c+16,0)
+    word32(c,1836278016) word32(c,1)
+    emit(c,0) emit(c,10) wName(c,"Orku-WASI")
+    sec := wSection(c,1)
+    wu(c,9+load(c+440))
+    i := 0
+    loop {
+        when i>=7 { break }
+        sig := wSignature(i)
+        emit(c,96) emit(c,length(sig))
+        j := 0
+        loop {
+            when not byte(sig+j) { break }
+            emit(c,126+(byte(sig+j)==105))
+            j = j+1
+        }
+        when i==5 { emit(c,0) } otherwise { emit(c,1) emit(c,127) }
+        i = i+1
+    }
+    emit(c,96) emit(c,0) emit(c,0)
+    i = 0
+    loop {
+        when i>load(c+440) { break }
+        emit(c,96) wu(c,i)
+        j := 0
+        loop { when j>=i { break } emit(c,126) j = j+1 }
+        emit(c,1) emit(c,126)
+        i = i+1
+    }
+    wSize(c,sec)
+    sec = wSection(c,2)
+    emit(c,7)
+    i = 0
+    loop {
+        when i>=7 { break }
+        wName(c,"wasi_snapshot_preview1") wName(c,wImportName(i))
+        emit(c,0) emit(c,i)
+        i = i+1
+    }
+    wSize(c,sec)
+    sec = wSection(c,3)
+    total := load(c+416)
+    wu(c,total+1)
+    i = 0
+    loop {
+        when i>=total { break }
+        wu(c,8+load(load(c+408)+16*i+8))
+        i = i+1
+    }
+    emit(c,7)
+    wSize(c,sec)
+    sec = wSection(c,5)
+    emit(c,1) emit(c,1) wu(c,513) wu(c,8192)
+    wSize(c,sec)
+    sec = wSection(c,7)
+    emit(c,2)
+    wName(c,"memory") emit(c,2) emit(c,0)
+    wName(c,"_start") emit(c,0) wu(c,total+7)
+    wSize(c,sec)
+    sec = wSection(c,10)
+    wu(c,total+1) wBytes(c,code,size)
+    entry := wSlot(c)
+    emit(c,0) emit(c,16) wu(c,total+6) emit(c,26) emit(c,11)
+    wSize(c,entry) wSize(c,sec)
+    sec = wSection(c,11)
+    emit(c,1) emit(c,0) emit(c,65) wNumber(c,4194560) emit(c,11)
+    wu(c,load(c+400)) wBytes(c,load(c+392),load(c+400))
+    wSize(c,sec)
+}

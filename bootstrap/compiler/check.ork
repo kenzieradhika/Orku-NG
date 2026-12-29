@@ -1,0 +1,4 @@
+use "types.ork"
+use "modules.ork"
+
+checkTree(loadProgram("input.ork"))

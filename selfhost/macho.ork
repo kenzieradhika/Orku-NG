@@ -1,0 +1,94 @@
+// Position-independent Mach-O. The entry saves argv and two biases:
+// x27/r14 for image literals, x26/r13 for writable runtime state.
+darwin(c) -> load(c+480)>=5
+macEntry(c) -> {
+    when arm(c) {
+        word32(c,3506446396) word32(c,4177527680)
+        pc := here(c)
+        word32(c,268435483)
+        armLiteral(c,pc+4194304)
+        word32(c,3405775739)
+        armLiteral(c,0)
+        store(c+488,here(c)-8)
+        word32(c,2332033914)
+    } otherwise {
+        emit(c,76) emit(c,141) emit(c,126) emit(c,248)
+        emit(c,73) emit(c,137) emit(c,63)
+        emit(c,76) emit(c,141) emit(c,53)
+        word32(c,-4194304-here(c)-4)
+        emit(c,77) emit(c,141) emit(c,174)
+        store(c+488,here(c))
+        word32(c,0)
+    }
+}
+macBias(c,data) -> {
+    when arm(c) { word32(c,2333802496-65536*data) }
+    otherwise { emit(c,76) emit(c,1) emit(c,240-8*data) }
+}
+literalAddress(c,addr) -> {
+    immediate(c,addr)
+    when darwin(c) { macBias(c,0) }
+}
+macSegment(p,name,addr,n,off,sz,prot,sections) -> {
+    patch32(p,25)
+    patch32(p+4,72+80*sections)
+    moveBytes(p+8,name,length(name))
+    store(p+24,addr) store(p+32,n) store(p+40,off) store(p+48,sz)
+    patch32(p+56,prot) patch32(p+60,prot)
+    patch32(p+64,sections)
+    give p+72+80*sections
+}
+macSection(p,name,segmentName,addr,size,off) -> {
+    moveBytes(p,name,length(name))
+    moveBytes(p+16,segmentName,length(segmentName))
+    store(p+32,addr) store(p+40,size)
+    patch32(p+48,off) patch32(p+52,2)
+}
+macCommand(p,id,n) -> {
+    patch32(p,id) patch32(p+4,n)
+    give p+n
+}
+macHeader(c,start) -> {
+    image := load(c+8)
+    size := (here(c)+16383)/16384*16384
+    when size+16400>16777216 { abortBuild(c,"Mach-O image limit") }
+    fix := image+load(c+488)
+    when arm(c) { store(fix,size-29360128) } otherwise { patch32(fix,size-29360128) }
+    base := 4294967296
+    patch32(image,4277009103)
+    patch32(image+4,16777223+5*arm(c))
+    patch32(image+8,3*(not arm(c)))
+    patch32(image+12,2)
+    patch32(image+16,11)
+    patch32(image+24,2097285)
+    p := macSegment(image+32,"__PAGEZERO",0,base,0,0,0,0)
+    p = macSegment(p,"__TEXT",base,size,0,size,5,1)
+    macSection(p-80,"__text","__TEXT",base+4096,here(c)-4096,4096)
+    patch32(p-16,2147484672)
+    p = macSegment(p,"__DATA",base+size,16384,size,16384,3,1)
+    macSection(p-80,"__data","__DATA",base+size,16384,size)
+    link := size+16384
+    p = macSegment(p,"__LINKEDIT",base+link,16384,link,16,1,0)
+    p = macCommand(p,2147483682,48)
+    p = macCommand(p,2,24)
+    patch32(p-16,link) patch32(p-8,link) patch32(p-4,16)
+    p = macCommand(p,11,80)
+    p = macCommand(p,14,32)
+    patch32(p-24,12) moveBytes(p-20,"/usr/lib/dyld",13)
+    p = macCommand(p,50,24)
+    patch32(p-16,1) patch32(p-12,720896) patch32(p-8,720896)
+    p = macCommand(p,2147483688,24)
+    store(p-16,start)
+    p = macCommand(p,12,56)
+    patch32(p-48,24) patch32(p-44,2)
+    patch32(p-40,65536) patch32(p-36,65536)
+    moveBytes(p-32,"/usr/lib/libSystem.B.dylib",26)
+    patch32(image+20,p-image-32)
+    moveBytes(image+1024,"Orku-Mach64",11)
+    store(c+16,link+16)
+}
+locationArg(c,n) -> {
+    immediate(c,n)
+    when darwin(c) { macBias(c,1) }
+    push(c)
+}

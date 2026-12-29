@@ -1,0 +1,117 @@
+// AArch64 Linux ELF. x0 is the accumulator, x28 preserves the initial
+// process stack, x29 is the frame pointer. One 16-byte slot per argument
+// keeps SP aligned even during nested expression evaluation.
+arm(c) -> load(c+472)
+armAlign(c) -> { loop { when here(c)%4==0 { give 0 } emit(c,0) } }
+armLiteral(c,n) -> {
+    word32(c,1476395072) // ldr x0, .+8
+    word32(c,335544323)  // b .+12
+    word32(c,0) word32(c,0)
+    store(load(c+8)+here(c)-8,n)
+}
+armOffset(c,n) -> {
+    word32(c,3531603969+32*(n%65536)) // movz x1
+    word32(c,4070572033+32*(n/65536)) // movk x1, lsl 16
+}
+armLocal(c,op,offset) -> {
+    when offset<0 {
+        armOffset(c,-2*offset)
+        word32(c,3405841313)
+    } otherwise {
+        armOffset(c,2*offset-16)
+        word32(c,2332099489)
+    }
+    when op==139 { word32(c,4181721120) } otherwise { word32(c,4177526816) }
+}
+armFix(c,at,dest) -> {
+    p := load(c+8)+at
+    op := 335544320
+    when byte(p+3)==148 { op = 2483027968 }
+    delta := (dest-at)/4
+    when delta<0 { delta = delta+67108864 }
+    patch32(p,op+delta)
+}
+armCall(c,name,n) -> {
+    symbol(c,c+40,name,here(c),n)
+    word32(c,2483027968)
+    armOffset(c,16*n)
+    word32(c,2334221311)
+}
+armBegin(c) -> {
+    word32(c,2847898621) // stp fp,lr,[sp,#-16]!
+    word32(c,2432697341)
+    armLiteral(c,0)
+    word32(c,3407897599)
+    give here(c)-12
+}
+armReturn(c) -> {
+    word32(c,2432697279)
+    word32(c,2831252477)
+    word32(c,3596551104)
+}
+armBinary(c,op) -> {
+    word32(c,2852127713)
+    word32(c,4165011424)
+    when same(op,"+") { give word32(c,2332098560) }
+    when same(op,"-") { give word32(c,3405840384) }
+    when same(op,"*") { give word32(c,2600565760) }
+    when same(op,"/") { give word32(c,2596342784) }
+    when same(op,"%") { word32(c,2596342786) give word32(c,2600566848) }
+    word32(c,3942711327)
+    when same(op,"==") { give word32(c,2594117600) }
+    when same(op,"!=") { give word32(c,2594113504) }
+    when same(op,"<") { give word32(c,2594154464) }
+    when same(op,">") { give word32(c,2594166752) }
+    when same(op,"<=") { give word32(c,2594162656) }
+    word32(c,2594158560)
+}
+armIntrinsic(c,name,n) -> {
+    when same(name,"sys") { arity(c,n,7) armCall(c,"armSys",7) give 1 }
+    when same(name,"kernelCall") {
+        arity(c,n,7)
+        reg := 5
+        loop { when reg<0 { break } word32(c,4165011424+reg) reg = reg-1 }
+        word32(c,4165011432)
+        when darwin(c) {
+            word32(c,2852652016) word32(c,3556773889)
+            word32(c,1409286211) word32(c,3405775840)
+        } otherwise { word32(c,3556769793) }
+        give 1
+    }
+    when same(name,"stack") { arity(c,n,0) word32(c,2853962720) give 1 }
+    when same(name,"runtimeSource") { arity(c,n,0) literalAddress(c,4194560+3840*darwin(c)) give 1 }
+    when same(name,"byte") or same(name,"load") {
+        arity(c,n,1) word32(c,4165011424)
+        when same(name,"byte") { word32(c,960495616) } otherwise { word32(c,4181721088) }
+        give 1
+    }
+    when same(name,"store") or same(name,"poke") {
+        arity(c,n,2) word32(c,4165011424) word32(c,4165011425)
+        when same(name,"poke") { word32(c,956301344) } otherwise { word32(c,4177526816) }
+        give 1
+    }
+    when same(name,"signedOverflow") or same(name,"unsignedOverflow") {
+        arity(c,n,2) word32(c,4165011425) word32(c,4165011424)
+        when same(name,"signedOverflow") {
+            word32(c,2604760066) word32(c,2600565760) word32(c,3951098975)
+        } otherwise { word32(c,2613148674) word32(c,4043309151) }
+        word32(c,2594113504)
+        give 1
+    }
+    when same(name,"fop") {
+        arity(c,n,3)
+        word32(c,4165011425) word32(c,4165011424) word32(c,4165011426)
+        word32(c,2657550336) word32(c,2657550369)
+        i := 0
+        loop {
+            when i==4 { break }
+            word32(c,4043309151+i*1024) // cmp x2,#i
+            word32(c,1409286209)
+            word32(c,509675520+((i+2)%4)*4096)
+            i = i+1
+        }
+        word32(c,2657484800)
+        give 1
+    }
+    give 0
+}

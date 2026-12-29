@@ -209,6 +209,15 @@ word32(c, n) -> {
     patch32(p, n)
 }
 immediate(c, n) -> {
+    when darwin(c) and not load(c+208) and n>=33554432 and n<33555456 {
+        store(c+208,1)
+        immediate(c,n)
+        store(c+208,0)
+        give macBias(c,1)
+    }
+    when arm(c) { give armLiteral(c,n) }
+    when load(c+448) { give vmEmit(c,1,n,0) }
+    when wasm(c) { give wConst(c,n) }
     emit(c, 72)
     emit(c, 184)
     word32(c, 0)
@@ -216,11 +225,16 @@ immediate(c, n) -> {
     store(load(c + 8) + here(c) - 8, n)
 }
 jump(c) -> {
+    when arm(c) { word32(c,335544320) give here(c)-4 }
+    when load(c+448) { give vmEmit(c,5,0,0) }
     emit(c, 233)
     word32(c, 0)
     give here(c) - 4
 }
 conditional(c, opcode) -> {
+    when arm(c) { word32(c,3019898944+(opcode==132)*16777216) give jump(c) }
+    when load(c+448) { give vmEmit(c,6+3*(opcode==133),0,0) }
+    when wasm(c) { give wTest(c,opcode) }
     emit(c, 72)
     emit(c, 133)
     emit(c, 192)
@@ -230,6 +244,9 @@ conditional(c, opcode) -> {
     give here(c) - 4
 }
 resolve(c, at, target) -> {
+    when arm(c) { give armFix(c,at,target) }
+    when load(c+448) { store(load(c+8)+at,target) give 0 }
+    when wasm(c) { give wEnd(c) }
     patch32(load(c + 8) + at, target - at - 4)
 }
 findSymbol(list, name) -> {
@@ -257,6 +274,9 @@ variable(c, name) -> {
     give entry
 }
 localOp(c, opcode, offset) -> {
+    when arm(c) { give armLocal(c,opcode,offset) }
+    when load(c+448) { give vmEmit(c,3+(opcode==137),offset,0) }
+    when wasm(c) { give wLocal(c,opcode,offset) }
     emit(c, 72)
     emit(c, opcode)
     emit(c, 133)
@@ -266,6 +286,9 @@ callUser(c, name, count) -> {
     when same(name,"opValue") { trace(c,"Binary",0) } otherwise {
         when same(name,"printValue") { trace(c,"Print",0) } otherwise { trace(c,name,0) }
     }
+    when arm(c) { give armCall(c,name,count) }
+    when load(c+448) { give vmCall(c,name,count) }
+    when wasm(c) { give wCall(c,name,count) }
     emit(c, 232)
     symbol(c, c + 40, name, here(c), count)
     word32(c, 0)
@@ -280,6 +303,11 @@ arity(c, actual, wanted) -> {
     }
 }
 intrinsic(c, name, count) -> {
+    when darwin(c) and same(name,"sys") { arity(c,count,7) callUser(c,"macSys",7) give 1 }
+    when arm(c) { give armIntrinsic(c,name,count) }
+    when wasm(c) { give wIntrinsic(c,name,count) }
+    when pe(c) and same(name,"sys") { arity(c,count,7) callUser(c,"winSys",7) give 1 }
+    when pe(c) and same(name,"stack") { arity(c,count,0) callUser(c,"winStack",0) give 1 }
     when same(name, "signedOverflow") or same(name, "unsignedOverflow") {
         arity(c,count,2)
         emit(c,89)
@@ -339,7 +367,7 @@ intrinsic(c, name, count) -> {
     }
     when same(name, "runtimeSource") {
         arity(c, count, 0)
-        immediate(c, 4194560)
+        literalAddress(c,4194560+3840*(pe(c) or darwin(c)))
         give 1
     }
     when same(name, "byte") or same(name, "load") {
@@ -368,7 +396,7 @@ intrinsic(c, name, count) -> {
         emit(c, 1)
         give 1
     }
-    when same(name, "sys") {
+    when same(name, "sys") or (darwin(c) and same(name,"kernelCall")) {
         arity(c, count, 7)
         // Linux syscall ABI, pop the last argument first.
         emit(c, 65)
@@ -381,8 +409,10 @@ intrinsic(c, name, count) -> {
         emit(c, 94)
         emit(c, 95)
         emit(c, 88)
+        when darwin(c) { emit(c,72) emit(c,5) word32(c,33554432) }
         emit(c, 15)
         emit(c, 5)
+        when darwin(c) { emit(c,115) emit(c,3) emit(c,72) emit(c,247) emit(c,216) }
         give 1
     }
     give 0
@@ -413,6 +443,8 @@ flag(c, code) -> {
     emit(c, 192)
 }
 binary(c, op) -> {
+    when arm(c) { give armBinary(c,op) }
+    when wasm(c) { give wBinary(c,op) }
     // right operand to rcx, left back to rax
     emit(c, 72)
     emit(c, 137)
@@ -447,6 +479,7 @@ binary(c, op) -> {
     flag(c, testCode(op))
 }
 stringCode(c, s) -> {
+    when wasm(c) { give wData(c,s+1,1) }
     fix := jump(c)
     start := here(c)
     i := 1
@@ -464,8 +497,9 @@ stringCode(c, s) -> {
         i = i + 1
     }
     emit(c, 0)
+    when arm(c) { armAlign(c) }
     resolve(c, fix, here(c))
-    immediate(c, 4194304 + start)
+    literalAddress(c,4194304+start)
 }
 atom(c) -> {
     kind := kindAt(c)
@@ -491,6 +525,17 @@ atom(c) -> {
     }
     when same(tok, "-") or same(tok, "not") {
         expression(c, 7)
+        when arm(c) {
+            when same(tok,"-") { word32(c,3405775840) }
+            otherwise { word32(c,4043309087) word32(c,2594117600) }
+            give 0
+        }
+        when wasm(c) {
+            when same(tok,"-") { emit(c,66) emit(c,0) wGet(c,0) emit(c,125) }
+            otherwise { wGet(c,0) emit(c,80) emit(c,173) }
+            wSet(c,0)
+            give 0
+        }
         emit(c, 72)
         when same(tok, "-") {
             emit(c, 247)
@@ -512,7 +557,7 @@ atom(c) -> {
         when not eat(c, ")") {
             loop {
                 expression(c, 1)
-                emit(c, 80)
+                push(c)
                 count = count + 1
                 when eat(c, ")") { break }
                 need(c, ",")
@@ -541,12 +586,18 @@ expression(c, minimum) -> {
             skip := conditional(c, code)
             expression(c, rank + 1)
             resolve(c, skip, here(c))
+            when arm(c) { word32(c,4043309087) word32(c,2594113504) ty = 0 next }
+            when wasm(c) {
+                wGet(c,0) emit(c,80) emit(c,69) emit(c,173) wSet(c,0)
+                ty = 0
+                next
+            }
             emit(c, 72)
             emit(c, 133)
             emit(c, 192)
             flag(c, 149)
         } otherwise {
-            emit(c, 80)
+            push(c)
             expression(c, rank + 1)
             binary(c, op)
         }
@@ -572,8 +623,7 @@ statement(c) -> {
         skip := conditional(c, 132)
         body(c)
         when eat(c, "otherwise") {
-            done := jump(c)
-            resolve(c, skip, here(c))
+            done := alternative(c,skip)
             body(c)
             resolve(c, done, here(c))
         } otherwise {
@@ -583,11 +633,11 @@ statement(c) -> {
     }
     when eat(c, "loop") {
         prev := load(c + 72)
-        start := here(c)
+        start := startLoop(c)
         store(c + 72, reserve(c, 16))
         store(load(c + 72), start)
         body(c)
-        resolve(c, jump(c), start)
+        finishLoop(c,start)
         link := load(load(c + 72) + 8)
         loop {
             when link == 0 { break }
@@ -599,12 +649,14 @@ statement(c) -> {
     }
     when eat(c, "next") {
         when load(c + 72) == 0 { abortBuild(c, "next outside loop") }
+        when wasm(c) { give wBranch(c,load(load(c+72)),0) }
         resolve(c, jump(c), load(load(c + 72)))
         give 0
     }
     when eat(c, "break") {
         current := load(c + 72)
         when current == 0 { abortBuild(c, "break outside loop") }
+        when wasm(c) { give wBranch(c,load(current),1) }
         link := reserve(c, 16)
         store(link, jump(c))
         store(link + 8, load(current + 8))
@@ -613,19 +665,18 @@ statement(c) -> {
     }
     when eat(c, "give") {
         expression(c, 1)
-        emit(c, 201)
-        emit(c, 195)
+        returnValue(c)
         give 0
     }
     when eat(c, "stop") {
         expression(c, 1)
-        emit(c, 80)
+        push(c)
         callUser(c, "exitProcess", 1)
         give 0
     }
     when eat(c, "out") {
         ty := expression(c, 1)
-        emit(c, 80)
+        push(c)
         when ty == 1 {
             callUser(c, "lineText", 1)
         } otherwise {
@@ -659,6 +710,9 @@ statement(c) -> {
 functionStart(c) -> {
     store(c + 24, 0)
     store(c + 48, 0)
+    when arm(c) { give armBegin(c) }
+    when load(c+448) { give vmEmit(c,10,0,0) }
+    when wasm(c) { give wStart(c) }
     emit(c, 85)
     emit(c, 72)
     emit(c, 137)
@@ -670,6 +724,9 @@ functionStart(c) -> {
     give here(c) - 4
 }
 functionEnd(c, fix) -> {
+    when arm(c) { store(load(c+8)+fix,load(c+48)*2) armLiteral(c,0) give armReturn(c) }
+    when load(c+448) { store(load(c+8)+fix,load(c+48)) immediate(c,0) give returnValue(c) }
+    when wasm(c) { give wFinish(c,fix) }
     patch32(load(c + 8) + fix, load(c + 48))
     emit(c, 49)
     emit(c, 192)
@@ -693,6 +750,11 @@ definition(c) -> {
             need(c, ",")
         }
     }
+    wParams(c,count)
+    wHost(c,name,count)
+    when pe(c) and same(name,"winCall") { winBridge(c) }
+    when load(c+480) and same(name,"portableHost") { immediate(c,load(c+480)) returnValue(c) }
+    when arm(c) and same(name,"portableHost") { armLiteral(c,2) armReturn(c) }
     symbol(c, c + 32, name, hereFn, count)
     item := load(c + 24)
     offset := 16
@@ -707,8 +769,7 @@ definition(c) -> {
         body(c)
     } otherwise {
         expression(c, 1)
-        emit(c, 201)
-        emit(c, 195)
+        returnValue(c)
     }
     functionEnd(c, fix)
 }
@@ -732,6 +793,7 @@ header(c, start) -> {
     poke(image + 6, 1)
     poke(image + 16, 2)
     poke(image + 18, 62)
+    when arm(c) { poke(image+18,183) }
     poke(image + 20, 1)
     store(image + 24, 4194304 + start)
     store(image + 32, 64)
@@ -757,22 +819,31 @@ header(c, start) -> {
     store(image + 168, 16)
 }
 compile(c, source) -> {
-    image := alloc(16777216)
-    store(c + 8, image)
-    rt := load(c + 88)
-    rtLen := length(rt)
-    moveBytes(image + 256, rt, rtLen)
-    store(c + 16, 257 + rtLen)
-    lexSource(c, rt)
-    loop {
-        when byte(peek(c)) == 0 { break }
-        definition(c)
+    when load(c+448) {
+        when not load(c+8) { store(c+8,alloc(16777216)) }
+    } otherwise {
+        image := alloc(16777216)
+        store(c + 8, image)
+        rt := load(c + 88)
+        rtLen := length(rt)
+        when wasm(c) { wInit(c,rt,rtLen) }
+        otherwise {
+            offset := 256+3840*(pe(c) or darwin(c))
+            moveBytes(image+offset,rt,rtLen)
+            store(c+16,offset+1+rtLen)
+            when arm(c) { armAlign(c) }
+        }
+        lexSource(c, rt)
+        loop {
+            when byte(peek(c)) == 0 { break }
+            definition(c)
+        }
     }
     when byte(source)==239 and byte(source+1)==187 and byte(source+2)==191 { source = source+3 }
     lexSource(c, source)
     systemMode := load(c+96)
     when same(peek(c),"use") and same(load(load(load(c)+16)), "system") {
-        when load(c+328) { err(c,"E106") }
+        when load(c+328) or limited(c) { err(c,"E106") }
         take(c)
         take(c)
         systemMode = 1
@@ -784,26 +855,36 @@ compile(c, source) -> {
         definition(c)
     }
     } otherwise {
-        exceptionABI(c)
-        hostBridge(c)
+        when not limited(c) { exceptionABI(c) hostBridge(c) }
         id := moduleKey(load(c+56))
         when id { symbol(c,c+312,id,0,0) }
         coreDefs(c)
         when load(c+328) and byte(peek(c)) { err(c,"E106") }
     }
     start := here(c)
-    // r15 is the original process stack (argc and argv).
-    emit(c, 73)
-    emit(c, 137)
-    emit(c, 231)
-    emit(c, 232)
-    entryFix := here(c)
-    word32(c, 0)
-    immediate(c, 0)
-    emit(c, 80)
-    callUser(c, "exitProcess", 1)
-    resolve(c, entryFix, here(c))
+    when darwin(c) { macEntry(c) }
+    when arm(c) {
+        when not darwin(c) { word32(c,2432697340) }
+        at := here(c)
+        word32(c,2483027968)
+        armLiteral(c,0)
+        push(c)
+        callUser(c,"exitProcess",1)
+        armFix(c,at,here(c))
+    }
+    when not wasm(c) and not load(c+448) and not arm(c) {
+        // r15 is the original process stack (argc and argv).
+        when not darwin(c) { emit(c,73) emit(c,137) emit(c,231) }
+        emit(c, 232)
+        entryFix := here(c)
+        word32(c, 0)
+        immediate(c, 0)
+        push(c)
+        callUser(c, "exitProcess", 1)
+        resolve(c, entryFix, here(c))
+    }
     frame := functionStart(c)
+    wParams(c,0)
     when systemMode {
     loop {
         when byte(peek(c)) == 0 { break }
@@ -813,6 +894,7 @@ compile(c, source) -> {
         coreRoot(c)
     }
     functionEnd(c, frame)
+    when load(c+448) { store(c+464,start) }
     patch := load(c + 40)
     loop {
         when patch == 0 { break }
@@ -822,9 +904,14 @@ compile(c, source) -> {
             abortBuild(c, "unknown function")
         }
         arity(c, load(patch + 24), load(fn + 24))
-        resolve(c, load(patch + 16), load(fn + 16))
+        when wasm(c) { wPatch(load(patch+16),wIndex(c,load(fn+16))) }
+        otherwise { resolve(c, load(patch + 16), load(fn + 16)) }
         patch = load(patch + 8)
     }
+    when load(c+448) { give 0 }
+    when wasm(c) { give wModule(c) }
+    when darwin(c) { give macHeader(c,start) }
+    when pe(c) { give peHeader(c,start) }
     header(c, start)
     when load(c+368) { hostHeader(c) }
 }
@@ -849,6 +936,7 @@ execute(c) -> {
     abortBuild(c,"execveat failed")
 }
 writeProgram(c,dest) -> {
+    when portableHost() { give portableOutput(c,dest) }
     // Create beside the destination and publish only after a complete write.
     suffix := ".orku-new"
     path := reserve(c,length(dest)+length(suffix)+1)
@@ -869,7 +957,13 @@ writeProgram(c,dest) -> {
             magic := reserve(c,512)
             n := sys(0,prior,magic,512,0,0,0)
             sys(3,prior,0,0,0,0,0)
-            when n==512 and load(magic)==282584257676671 and (same(magic+232,"Orku-System-ELF") or same(magic+400,"Orku-System-ELF")) {
+            when n==512 and wasm(c) and load(magic)==6131245312 and byte(magic+8)==0 and byte(magic+9)==10 and byte(magic+10)==9 and same(span(magic+11,magic+20),"Orku-WASI") {
+                when sys(82,path,dest,0,0,0,0)==0 { give 0 }
+            }
+            when pe(c) and n==512 and same(magic+64,"Orku-PE64") and byte(magic)==77 and byte(magic+1)==90 {
+                when sys(82,path,dest,0,0,0,0)==0 { give 0 }
+            }
+            when not wasm(c) and not pe(c) and not darwin(c) and n==512 and load(magic)==282584257676671 and (same(magic+232,"Orku-System-ELF") or same(magic+400,"Orku-System-ELF")) {
                 when sys(82,path,dest,0,0,0,0)==0 { give 0 }
             }
         }
@@ -880,6 +974,16 @@ writeProgram(c,dest) -> {
 
 main(args) -> {
     count := load(args)
+    when portableHost() and count<2 { give 2 }
+    when portableHost() and count>=2 {
+        cmd := load(args+16)
+        when same(cmd,"repl") and count==2 { give portableRepl() }
+        when same(cmd,"doctor") { when portableHost()>=5 { lineText("Orku macOS") give 0 } when portableHost()==2 { lineText("Orku Linux ARM64") give 0 } when portableHost()==3 { lineText("Orku Windows x64") give 0 } when portableHost()==4 { lineText("Orku Android x64") give 0 } lineText("Orku WASI preview 1") give 0 }
+        when not (same(cmd,"build") or same(cmd,"check") or same(cmd,"bootstrap") or same(cmd,"run") or same(cmd,"--version") or same(cmd,"-V")) {
+            writeText(1,"orku.wasm check|run|build file.ork [-o output.wasm] | repl | bootstrap compiler.ork runtime.ork output.wasm\n")
+            give not (same(cmd,"-h") or same(cmd,"--help"))
+        }
+    }
     when count==2 and same(load(args+16),"repl") { give repl() }
     when count==2 and (same(load(args+16),"--help") or same(load(args+16),"-h")) { usage(1) give 0 }
     when count == 2 and (same(load(args + 16), "--version") or same(load(args+16),"-V")) {
@@ -907,7 +1011,7 @@ main(args) -> {
         when not path { path = "tests" }
         give runTests(path)
     }
-    when same(command,"run") and path and same(path,"--profile") {
+    when not portableHost() and same(command,"run") and path and same(path,"--profile") {
         when count==4 { path = load(args+32) } otherwise { path = projectEntry() }
         give benchmark(path,1)
     }
@@ -921,6 +1025,42 @@ main(args) -> {
         }
         give benchmark(path,runs)
     }
+    target := 0
+    a64 := 0
+    host := 0
+    when same(command,"build") or same(command,"bootstrap") {
+        format := ""
+        when count==5 or count==7 {
+            when same(path,"--target") and same(command,"build") {
+                format = load(args+32)
+                path = load(args+40)
+                count = count-2
+                when count==5 { store(args+32,load(args+48)) store(args+40,load(args+56)) }
+            } otherwise {
+                when same(load(args+32),"--target") and same(command,"build") {
+                    format = load(args+40)
+                    count = count-2
+                    when count==5 { store(args+32,load(args+48)) store(args+40,load(args+56)) }
+                } otherwise {
+                    when count==7 and same(load(args+48),"--target") {
+                        format = load(args+56)
+                        count = 5
+                    }
+                }
+            }
+        }
+        when not byte(format) and portableHost() {
+            when same(command,"build") { writeText(2,"E022  specify --target wasm or a native target\n") give 2 }
+            format = "wasm"
+        }
+        target = same(format,"wasm")
+        a64 = same(format,"arm64")
+        when same(format,"windows-x64") { host = 3 }
+        when same(format,"macos-x64") { host = 5 }
+        when same(format,"macos-arm64") { host = 6 a64 = 1 }
+        when same(format,"android-x64") { host = 4 }
+        when byte(format) and not target and not a64 and not host { give usage(2) }
+    }
     projectDest := 0
     when same(command,"build") and count==4 and same(path,"-o") { projectDest = load(args+32) path = projectEntry() count = 3 }
     when same(command,"ir") and count!=3 { give usage(2) }
@@ -933,6 +1073,7 @@ main(args) -> {
         path = load(args+32)
         count = 3
     }
+    when not path and portableHost() { give 2 }
     when not path { path = projectEntry() count = 3 }
     c := newCompiler(path)
     when same(command,"run") and load(args)>2 { store(c+336,args+24) }
@@ -945,12 +1086,27 @@ main(args) -> {
         size := readSource(load(args + 32), rt, 1048576)
         when size <= 0 or length(rt) != size { abortBuild(c, "cannot read runtime") }
     }
+    store(c+480,host)
+    store(c+472,a64)
+    store(c+448,portableHost() and not target and not a64 and not host)
+    store(c+384,target)
     store(c+96, rebuilding)
     store(c + 88, rt)
     store(c+200,same(command,"ir"))
     store(c+344,same(command,"lint"))
     store(c+360,same(command,"debug"))
     compile(c, s)
+    when load(c+448) and same(command,"run") {
+        // Present only the source and its own arguments to os.args.
+        store(args,count-2)
+        i := 0
+        loop {
+            when i>=count-2 { break }
+            store(args+8+i*8,load(args+24+i*8))
+            i = i+1
+        }
+        give vmRun(c,load(c+464))
+    }
     when load(c+344) { give load(c+352) and load(args)>2 }
     when load(c+360) { execute(c) }
     when same(command,"doc") { give showDocs(s) }
@@ -965,6 +1121,8 @@ main(args) -> {
         dest = load(args + 40)
     } otherwise {
         dest = defaultName(path)
+        when target { dest = cat(dest,".wasm") }
+        when pe(c) { dest = cat(dest,".exe") }
     }
     give writeProgram(c,dest)
 }

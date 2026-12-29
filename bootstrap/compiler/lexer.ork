@@ -1,0 +1,178 @@
+use string
+
+struct Lexeme {
+    spelling String
+    after Int
+}
+
+letter(c: String): Bool -> string.contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_", c)
+digitChar(c: String): Bool -> string.contains("0123456789", c)
+pairOp(s: String): Bool -> s == ":=" or s == "::" or s == "->" or s == "=>" or s == "|>" or s == ".." or s == "==" or s == "!=" or s == "<=" or s == ">="
+
+badToken() -> {
+    out "E001"
+    stop 2
+}
+
+// The caller appends a space, a newline and two spaces for lookahead.
+scan(source: String, start: Int): Lexeme -> {
+    i := start
+    c := string.at(source, i)
+    loop {
+        when c == " " or c == "\t" {
+            i = i + 1
+            c = string.at(source, i)
+            next
+        }
+        when c == "/" and string.at(source, i + 1) == "/" {
+            loop {
+                when c == "\n" { break }
+                i = i + 1
+                c = string.at(source, i)
+            }
+        }
+        break
+    }
+    i = i + 1
+    word := c
+    when c == "\r" and string.at(source, i) == "\n" {
+        word = "\n"
+        i = i + 1
+    } otherwise {
+        when letter(c) {
+            loop {
+                part := string.at(source, i)
+                when not letter(part) and not digitChar(part) { break }
+                word = word + part
+                i = i + 1
+            }
+        } otherwise {
+            when digitChar(c) {
+                fraction := false
+                loop {
+                    part := string.at(source, i)
+                    when not fraction and part == "." and digitChar(string.at(source, i + 1)) {
+                        fraction = true
+                    } otherwise {
+                        when not digitChar(part) { break }
+                    }
+                    word = word + part
+                    i = i + 1
+                }
+                unit := ""
+                loop {
+                    suffix := string.at(source, i)
+                    when not letter(suffix) and not digitChar(suffix) { break }
+                    unit = unit + suffix
+                    i = i + 1
+                }
+                when unit != "" and (fraction or (unit != "ms" and unit != "s")) {
+                    badToken()
+                }
+                word = word + unit
+            } otherwise {
+                when c == "\"" {
+                    loop {
+                        ch := string.at(source, i)
+                        i = i + 1
+                        when ch == "\r" or ch == "\n" { badToken() }
+                        word = word + ch
+                        when ch == "\"" { break }
+                        when ch == "\\" {
+                            escaped := string.at(source, i)
+                            when not string.contains("\\\"nrt", escaped) { badToken() }
+                            word = word + escaped
+                            i = i + 1
+                        }
+                    }
+                } otherwise {
+                    pair := c + string.at(source, i)
+                    when pairOp(pair) {
+                        word = pair
+                        i = i + 1
+                    } otherwise {
+                        when not string.contains("{{}}[](),.:=+-*/%<>\n", c) { badToken() }
+                    }
+                }
+            }
+        }
+    }
+    give Lexeme {
+        spelling: word
+        after: i
+    }
+}
+
+struct Stream {
+    cursor Int
+    previous String
+    nesting String
+}
+
+continuesLine(s: String): Bool -> {
+    give s == "" or s == "\n" or s == "{{" or s == "," or s == "." or s == "=" or s == ":=" or s == "::" or s == "=>" or s == "->" or s == ":" or s == "not" or s == "and" or s == "or" or s == "|>" or s == ".." or s == "==" or s == "!=" or s == "<=" or s == ">=" or string.contains("+-*/%<>", s)
+}
+
+startStream(source: String): Stream -> {
+    pos := 0
+    when string.at(source, 0) == "﻿" {
+        pos = 1
+    }
+    give Stream {
+        cursor: pos
+        previous: ""
+        nesting: ""
+    }
+}
+
+readToken(source: String, size: Int, state: Stream): Stream -> {
+    i := state.cursor
+    stack := state.nesting
+    depth := len(stack)
+    split := false
+    word := ""
+    loop {
+        when i >= size { break }
+        token := scan(source, i)
+        when token.after > size {
+            i = size
+            break
+        }
+        when token.spelling == "\n" {
+            when (depth == 0 or string.at(stack, depth - 1) == "{{") and not continuesLine(state.previous) {
+                split = true
+            }
+            i = token.after
+            next
+        }
+        word = token.spelling
+        when split and word != "otherwise" and word != "else" and word != "|>" and word != "}}" and (word != "catch" or state.previous != "}}") {
+            word = "\n"
+            break
+        }
+        i = token.after
+        when word == "send" or word == "unsafe" or word == "pub" {
+            out "E020"
+            stop 2
+        }
+        when string.contains("{{([", word) {
+            stack = stack + word
+        }
+        when depth > 0 and string.contains("}})]", word) {
+            shorter := ""
+            0 .. depth - 2 each k {
+                shorter = shorter + string.at(stack, k)
+            }
+            stack = shorter
+        }
+        break
+    }
+    when split and word == "" {
+        word = "\n"
+    }
+    give Stream {
+        cursor: i
+        previous: word
+        nesting: stack
+    }
+}

@@ -4,7 +4,7 @@ Baca panduan ini sebelum mengubah repository. Mulai dari [README](README.md) unt
 
 ## Tujuan bahasa
 
-Orku ditujukan untuk orang yang baru belajar sekaligus pengembang yang perlu mengendalikan sistem. Core menyediakan sintaks ringkas dan pengecekan tipe. System memberi akses memori dan syscall untuk membangun compiler dan runtime. Target teruji saat ini Linux x86-64.
+Orku ditujukan untuk orang yang baru belajar sekaligus pengembang yang perlu mengendalikan sistem. Core menyediakan sintaks ringkas dan pengecekan tipe. System memberi akses memori dan syscall untuk membangun compiler dan runtime. Linux x86-64 menjadi platform bootstrap. Periksa [cakupan target portabel](docs/Portable.md) sebelum menjanjikan dukungan platform.
 
 Utamakan pesan error yang bisa ditindaklanjuti, hasil build yang bisa direproduksi, dan contoh kecil yang bisa dijalankan. Target jangka panjang mencakup komputasi numerik, AI, sistem operasi, robotika, dan perangkat lunak jaringan. Jangan mengklaim dukungan platform atau performa yang belum dibuktikan.
 
@@ -62,7 +62,8 @@ Sebutkan perilaku yang mungkin berubah dan commit yang perlu di-revert.
 ```sh
 make clean
 make test
-make vsix
+make test-wasm test-portable
+make test-editor vsix
 cmp build/stage1 build/stage2
 ./orku check examples/order.ork
 ./orku run examples/order.ork
@@ -79,6 +80,7 @@ Contoh pesanan harus mencetak empat baris berupa `Buku`, `Sudah dibayar`, `20000
 | Area | Lokasi dan tes utama |
 | --- | --- |
 | Lexer, compiler, IR dan ELF | `selfhost/compiler.ork`, `core.ork`, `types.ork`, `abi.ork` dan tes backend, selfhost, core_types |
+| Target portabel | Modul wasm, wasi, portable, arm64, pe, macho dan adapter OS di selfhost. Jalankan tes frontend, wasm, portable, platform_cli dan CI Android |
 | Nilai, memori dan tugas | `selfhost/values.ork`, `runtime.ork`, `control.ork`, `tasks.ork` dan tes runtime |
 | Pustaka standar | `selfhost/imports.ork`, `stdlib.ork`, `files.ork`, `codecs.ork`, `json.ork` dan tes stdlib |
 | CLI, proyek dan editor | Modul project, packages, repl, devtools, direktori `editors/vscode` dan tes projects, repl, lsp |
@@ -90,7 +92,7 @@ Contoh pesanan harus mencetak empat baris berupa `Buku`, `Sudah dibayar`, `20000
 - **P0** — Perketat pemeriksaan tipe koleksi, record, dan generik sebelum eksekusi. Tambah tes negatif untuk setiap tipe yang ditolak.
 - **P1** — Perluas validasi Unicode, akurasi numerik, posisi error runtime, dan cakupan debugger. Ukur perubahan terhadap versi sebelumnya.
 - **P1** — Uji ABI pada beberapa distribusi Linux dan verifikasi kegagalan yang jelas saat pustaka sistem hilang.
-- **P2** — Rancang target ARM64 dan operasi vektor. Ukur ukuran binary, kecepatan, dan memori sebelum menjanjikan dukungan.
+- **P2** — Uji Android ARM64 pada perangkat dan perluas cakupan operasi vektor. Ukur ukuran binary, kecepatan, dan memori sebelum menjanjikan dukungan.
 
 ## Riwayat migrasi awal
 

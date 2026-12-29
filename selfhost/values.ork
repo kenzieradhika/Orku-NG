@@ -168,6 +168,11 @@ opValue(a, b, op) -> {
     y := val(b)
     when t == 1 { t = load(b) }
     when t != load(b) and load(b) != 1 { rtFail("E200") }
+    when t==6 and same(op,"+") {
+        dest := vectorValue(6,load(x)+load(y))
+        extendList(dest,a,0,load(x))
+        give duplicate(extendList(dest,b,0,load(y)))
+    }
     when t==15 and load(a)==15 and load(b)==15 {
         when same(op,"==") { give asBool(same(x,y)) }
         when same(op,"!=") { give asBool(not same(x,y)) }
@@ -357,3 +362,5 @@ optionDefault(v,fallback) -> {
     when val(v) { give duplicate(val(v)) }
     give fallback
 }
+vmFile(x) -> { store(33554448,x) }
+vmLine(x) -> { store(33554456,x) }
