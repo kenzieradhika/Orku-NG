@@ -109,8 +109,8 @@ inputValue(prompt) -> {
     give box(3,result)
 }
 convert(v) -> {
+    checkArg(v,3)
     s := val(v)
-    when load(v) != 3 { rtFail("E200") }
     neg := byte(s) == 45
     when neg or byte(s) == 43 { s = s + 1 }
     when byte(s) == 0 { give 0 }
@@ -126,7 +126,7 @@ convert(v) -> {
     give box(1, x)
 }
 fileValue(v) -> {
-    when load(v) != 3 { rtFail("E200") }
+    checkArg(v,3)
     // Synchronous read. Only the exact result escapes the scratch buffer.
     buf := load(33554816)
     when not buf { buf = alloc(1048576) store(33554816,buf) }
@@ -138,6 +138,7 @@ fileValue(v) -> {
     give box(3,p)
 }
 countValue(v) -> {
+    checkArg(v,0)
     when load(v) == 6 { give box(1, load(val(v))) }
     when load(v) != 3 { rtFail("E200") }
     p := val(v)
@@ -151,7 +152,7 @@ countValue(v) -> {
     give box(1, n)
 }
 truth(v) -> {
-    when load(v) != 2 { rtFail("E200") }
+    checkArg(v,2)
     give val(v)
 }
 asBool(n) -> {
@@ -173,6 +174,8 @@ bounded(t, n) -> {
     give box(t, n)
 }
 opValue(a, b, op) -> {
+    checkArg(a,0)
+    checkArg(b,0)
     t := load(a)
     x := val(a)
     y := val(b)
@@ -294,6 +297,7 @@ maximum(a,b) -> {
     give b
 }
 negate(a) -> {
+    checkArg(a,0)
     when load(a) == 4 { give box(4, val(a) + 9223372036854775808) }
     give opValue(box(1,0),a,"-")
 }
@@ -306,6 +310,7 @@ vectorValue(tag, n) -> {
     give box(tag, pool(8 + 16*n))
 }
 appendValue(v, key, x) -> {
+    checkArg(x,0)
     p := val(v)
     n := load(p)
     store(p + 8 + 16*n, key)
@@ -314,6 +319,7 @@ appendValue(v, key, x) -> {
     give v
 }
 duplicate(v) -> {
+    checkArg(v,0)
     when load(v) != 6 and load(v) != 7 { give v }
     p := val(v)
     n := load(p)
@@ -328,14 +334,15 @@ duplicate(v) -> {
     give dest
 }
 element(v, key) -> {
-    when load(v) != 6 or load(key)!=1 { rtFail("E200") }
+    checkArg(v,6)
+    checkArg(key,1)
     i := val(key)
     p := val(v)
     when i < 0 or i >= load(p) { rtFail("R303") }
     give p + 16 + 16*i
 }
 member(v, key) -> {
-    when load(v) != 7 { rtFail("E200") }
+    checkArg(v,7)
     p := val(v)
     i := 0
     loop {
@@ -345,6 +352,7 @@ member(v, key) -> {
     }
 }
 newIter(v, timesMode) -> {
+    checkArg(v,0)
     p := pool(80)
     store(p+32,timesMode)
     when timesMode {
@@ -398,11 +406,13 @@ finishIteration(p,x) -> {
     give x
 }
 stopValue(x) -> {
+    checkArg(x,0)
     when val(x) < 0 or val(x) > 125 { rtFail("R307") }
     when load(33554504) { exitProcess(128+val(x)) }
     exitProcess(val(x))
 }
 waitValue(v) -> {
+    checkArg(v,0)
     p := pool(16)
     store(p, val(v)/1000)
     store(p+8,val(v)%1000*1000000)
