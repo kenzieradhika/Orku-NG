@@ -55,6 +55,27 @@ saved := [Item {name: "lama"}]
 out n
 out saved[0].name
 ''', b'4000000\nlama\n'))
+    results.append(exercise('caught-index', """xs := [3, 4]
+n := 0
+1000000 times {
+    try { out xs[int("oops")] } catch e { n = n + 1 }
+}
+out n
+out xs[1]
+""", b'1000000\n4\n'))
+    results.append(exercise('nested-continue', """n := 0
+2000000 times {
+    try {
+        try { raise "inner" } catch inner { raise inner }
+    } catch outer {
+        when outer != "R308 R308 inner" { stop 3 }
+        n = n + 1
+        next
+    }
+}
+out n
+try { raise "after" } catch e { out e }
+""", b'2000000\nR308 after\n'))
     results.append(exercise('handler', '''2000000 times {
     try {} catch e { stop 4 }
 }

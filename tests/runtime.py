@@ -56,6 +56,31 @@ out pilih(4)
 out pilih(0)
 ''', '3\n0\n')
 parity('uncaught', 'raise "gagal 🙂"')
+parity('loop-rollback', """xs := [[1]]
+3 times {
+    try {
+        xs[0][0] = 9
+        raise "undo"
+    } catch e { out xs[0][0] }
+}
+""", '1\n1\n1\n')
+parity('loop-escape', """saved := ""
+3 times {
+    try { raise "keep" } catch e { saved = e }
+}
+try { raise "overwrite" } catch e { out e }
+out saved
+""", 'R308 overwrite\nR308 keep\n')
+parity('loop-success', """n := 0
+3 times {
+    try {
+        n = n + 1
+        next
+    } catch e { stop 3 }
+}
+out n
+try { raise "done" } catch e { out e }
+""", '3\nR308 done\n')
 parity('uncaught-after-try', 'try { out 1 } catch e { out e }\nraise "dua"')
 parity('stop', 'try { stop 8 } catch e { out e }')
 for idx, statement in enumerate([

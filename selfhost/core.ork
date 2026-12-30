@@ -629,7 +629,7 @@ selectValue(c) -> {
 }
 // Only rewind a straight iteration whose locals cannot escape. Track
 // one outer binding in a private iterator slot. Calls, indirect writes,
-// nested loops and exception frames may retain other pool references.
+// and nested loops may retain other pool references.
 retainIteration(c) -> {
     state := load(c+72)
     when state { store(state+24,0) }
@@ -646,7 +646,7 @@ iterate(c,mode) -> {
     prev := load(c+72)
     scope := load(c+24)
     retainIteration(c)
-    state := reserve(c,48)
+    state := reserve(c,56)
     store(state+16,load(c+240))
     store(state+40,scope)
     it := 0
@@ -676,6 +676,13 @@ iterate(c,mode) -> {
         store(state+24,1)
     }
     coreBody(c)
+    // A native next must leave any active handlers before this epilogue.
+    pending := load(state+48)
+    loop {
+        when not pending { break }
+        resolve(c,load(pending),here(c))
+        pending = load(pending+8)
+    }
     when load(state+24) {
         binding := load(state+32)
         reload(c,it)
@@ -774,7 +781,7 @@ coreStmt(c) -> {
 lowerStmt(c,statementRow) -> {
     sourceLocation(c,statementRow)
     when eat(c,"together") { retainIteration(c) give lowerTogether(c) }
-    when eat(c,"try") { when limited(c) { err(c,"E021") } retainIteration(c) give lowerTry(c) }
+    when eat(c,"try") { when limited(c) { err(c,"E021") } give lowerTry(c) }
     when eat(c,"raise") {
         when limited(c) { err(c,"E021") }
         requireType(c,3,coreExpr(c,1,3))
@@ -840,7 +847,15 @@ lowerStmt(c,statementRow) -> {
     when eat(c,"loop") { iterate(c,0) give 0 }
     when same(peek(c),"break") or same(peek(c),"next") {
         when not load(c+72) { err(c,"E104") }
-        cleanHandlers(c,load(load(c+72)+16))
+        state := load(c+72)
+        cleanHandlers(c,load(state+16))
+        when load(state+24) and not limited(c) and eat(c,"next") {
+            link := reserve(c,16)
+            store(link,jump(c))
+            store(link+8,load(state+48))
+            store(state+48,link)
+            give 0
+        }
         statement(c)
         give 0
     }
