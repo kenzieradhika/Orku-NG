@@ -25,13 +25,19 @@ cleanHandlers(c,depth) -> {
 lowerTry(c) -> {
     scope := load(c+24)
     entry := scope
+    state := load(c+72)
     snapshots := 0
     loop {
         when not entry { break }
         when load(entry+24)<1000 {
             reload(c,load(entry+16))
+            // A direct rebinding leaves the old object intact. In a
+            // rewindable loop the catch must restore that original pointer,
+            // not a duplicate allocated after the iteration mark.
+            slot := reserve(c,40)
+            when state and load(state+24) { store(slot+24,jump(c)) }
             one(c,"duplicate")
-            slot := reserve(c,24)
+            store(slot+32,here(c))
             store(slot,local(c))
             store(slot+8,load(entry+16))
             store(slot+16,snapshots)
@@ -56,6 +62,11 @@ lowerTry(c) -> {
     symbol(c,c+24,key,local(c),1003)
     loop {
         when not snapshots { break }
+        // Indirect writes and calls disable rewinding while compiling
+        // the try body. In that case keep the deep copy for rollback.
+        when load(snapshots+24) and load(state+24) {
+            resolve(c,load(snapshots+24),load(snapshots+32))
+        }
         reload(c,load(snapshots))
         localOp(c,137,load(snapshots+8))
         snapshots = load(snapshots+16)
