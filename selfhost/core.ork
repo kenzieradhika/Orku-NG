@@ -283,7 +283,7 @@ callCore(c,name,n) -> {
     t := 0
     target := 0
     lib := findSymbol(load(c+232),name)
-    when lib { retainIteration(c) give libraryCall(c,lib,n) }
+    when lib { retainCall(c) give libraryCall(c,lib,n) }
     when same(name,"str") { target = "asText" t = 3 }
     when not target {
         when same(name,"int") { target = "convert" t = 1 }
@@ -627,9 +627,15 @@ selectValue(c) -> {
     }
     give closed
 }
+// Calls with unknown effects may keep pool pointers outside the caller.
+// Propagate that constraint even when the current function has no loop.
+retainCall(c) -> {
+    when load(c+136) { store(load(c+136),-1) }
+    retainIteration(c)
+}
 // Only rewind a straight iteration whose locals cannot escape. Track
-// one outer binding in a private iterator slot. Calls, indirect writes,
-// and nested loops may retain other pool references.
+// one outer binding in a private iterator slot. Indirect writes and
+// nested loops may retain other pool references.
 retainIteration(c) -> {
     state := load(c+72)
     when state { store(state+24,0) }
@@ -780,7 +786,7 @@ coreStmt(c) -> {
 }
 lowerStmt(c,statementRow) -> {
     sourceLocation(c,statementRow)
-    when eat(c,"together") { retainIteration(c) give lowerTogether(c) }
+    when eat(c,"together") { retainCall(c) give lowerTogether(c) }
     when eat(c,"try") { when limited(c) { err(c,"E021") } give lowerTry(c) }
     when eat(c,"raise") {
         when limited(c) { err(c,"E021") }
@@ -937,7 +943,9 @@ coreSignature(c) -> {
         store(c+272,0)
         need(c,"]")
     }
-    params := reserve(c,2048)
+    // The word after the 256 parameter slots records escape analysis.
+    // 0 = unresolved, 1 = safe to rewind, -1 = potentially escaping.
+    params := reserve(c,2056)
     fnName := reserve(c,length(name)+3)
     poke(fnName,95)
     poke(fnName+1,95)
@@ -975,12 +983,14 @@ coreSignature(c) -> {
 coreFunction(c) -> {
     start := here(c)
     fix := functionStart(c)
+    when not limited(c) { guardFrame(c) }
     fn := coreSignature(c)
     count := load(load(c+280)+24)
     result := load(fn+24)
     wParams(c,count)
     store(c+128,result)
-    store(c+136,1)
+    effects := load(load(c+280)+16)+2048
+    store(c+136,effects)
     symbol(c,c+32,load(fn+16),start,count)
     sourceLocation(c,load(load(c)+8))
     when same(peek(c),"{") {
@@ -992,6 +1002,7 @@ coreFunction(c) -> {
         returnValue(c)
     }
     functionEnd(c,fix)
+    when not load(effects) { store(effects,1) }
     store(c+136,0)
     store(c+264,0)
 }

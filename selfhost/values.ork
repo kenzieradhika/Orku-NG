@@ -1,6 +1,34 @@
 // Orku Core runtime. The RW page in the ELF holds the bump cursor,
 // slab limit, current source name and active line. Only data is writable.
-rtFail(code) -> {
+// Linux x64 Core startup. Account for the argument and environment
+// strings above the initial rsp. Keep headroom for runtime calls and
+// diagnostics. Use a conservative fallback if getrlimit is unavailable.
+initStack(file) -> {
+    store(33554448,file)
+    store(33554456,1)
+    limit := 1048576
+    when sys(97,3,33554864,0,0,0,0)==0 {
+        limit = load(33554864)
+        // Match the portable VM budget when the host reports infinity.
+        when limit<0 { limit = 8388608 }
+    }
+    base := stack()
+    env := base+16+8*load(base)
+    last := 0
+    when load(base) { last = load(env-16) }
+    loop {
+        when not load(env) { break }
+        last = load(env)
+        env = env+8
+    }
+    when last { limit = limit-(last+length(last)-base) }
+    reserveBytes := 65536
+    when limit<262144 { reserveBytes = 32768 }
+    store(33554864,base-limit+reserveBytes)
+}
+stackFailure() -> { reportFailure("R304","Batas stack terlampaui") }
+rtFail(code) -> { reportFailure(code,"Orku runtime") }
+reportFailure(code,message) -> {
     when load(33554544) and not load(33554488) and not load(33554496) { webFailure() }
     when load(33554488) or load(33554496) { throwText(exceptionText(code)) }
     writeText(2, code)
@@ -8,7 +36,9 @@ rtFail(code) -> {
     writeText(2, load(33554448))
     writeText(2, ":")
     writeNumber(2, load(33554456))
-    writeText(2, ":1  Orku runtime\n")
+    writeText(2, ":1  ")
+    writeText(2,message)
+    writeText(2,"\n")
     exitProcess(1)
 }
 pool(n) -> {
