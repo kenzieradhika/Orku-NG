@@ -35,6 +35,8 @@ release(ptr, 64)
 
 Runtime dikompilasi dari source Orku saat bootstrap dan ketika membangun aplikasi. Image menyimpan salinan teks runtime agar compiler dapat membangun program berikutnya tanpa file pendamping. ELF memiliki segmen kode RX, halaman data RW dan stack tanpa izin eksekusi.
 
+Pada ELF Core Linux x86-64, runtime membaca batas lunak stack melalui `getrlimit(RLIMIT_STACK)` saat proses dimulai. Jika batas tidak terhingga, runtime memakai anggaran 8 MiB seperti VM portabel. Jika syscall gagal, perkiraannya 1 MiB. Runtime memperhitungkan argumen dan lingkungan serta menyisakan ruang untuk penanganan error. Sebelum menyentuh variabel lokal, fungsi Core memeriksa posisi stack. Pelampauan batas menghasilkan `R304` yang dapat ditangkap dengan `catch`. Kedalaman yang muat bergantung pada ukuran frame. Pemeriksaan ini tidak mencakup kode System atau stack internal pustaka host.
+
 ## Batas alpha
 
 - Sumber dan pembacaan file berukuran kurang dari 1 MiB. Prompt menerima baris kurang dari 65535 byte. String memakai terminator NUL. Buffer kode dibatasi 16 MiB dan arena compiler 64 MiB.

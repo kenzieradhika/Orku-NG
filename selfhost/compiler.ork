@@ -707,6 +707,18 @@ statement(c) -> {
         localOp(c, 137, load(entry + 16))
     }
 }
+// Linux x64 Core only. Check the prospective frame before touching its
+// locals. Restore rsp before reporting failure, even for an oversized frame.
+guardFrame(c) -> {
+    // cmp rsp,[33554864] / jae ok / mov rsp,rbp
+    emit(c,72) emit(c,59) emit(c,36) emit(c,37) word32(c,33554864)
+    emit(c,15) emit(c,131)
+    ok := here(c)
+    word32(c,0)
+    emit(c,72) emit(c,137) emit(c,236)
+    callUser(c,"stackFailure",0)
+    resolve(c,ok,here(c))
+}
 functionStart(c) -> {
     store(c + 24, 0)
     store(c + 48, 0)
@@ -875,6 +887,10 @@ compile(c, source) -> {
     when not wasm(c) and not load(c+448) and not arm(c) {
         // r15 is the original process stack (argc and argv).
         when not darwin(c) { emit(c,73) emit(c,137) emit(c,231) }
+        when not systemMode and not limited(c) {
+            raw(c,load(c+56))
+            one(c,"initStack")
+        }
         emit(c, 232)
         entryFix := here(c)
         word32(c, 0)
@@ -884,6 +900,7 @@ compile(c, source) -> {
         resolve(c, entryFix, here(c))
     }
     frame := functionStart(c)
+    when not systemMode and not limited(c) { guardFrame(c) }
     wParams(c,0)
     when systemMode {
     loop {

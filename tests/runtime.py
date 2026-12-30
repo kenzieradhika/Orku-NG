@@ -15,6 +15,37 @@ def parity(label, source, expected=None):
     compare(case)
 
 
+def small_stack():
+    resource.setrlimit(resource.RLIMIT_STACK, (512 << 10, 512 << 10))
+
+
+depth = """depth(n: Int): Int -> {
+    when n == 0 { give 0 }
+    give depth(n - 1)
+}
+"""
+parity('finite-depth', depth + 'out depth(4096)', '0\n')
+parity('call-escape', """tag(n: Int): String -> "value " + str(n)
+saved := ""
+3 times { saved = tag(42) }
+out saved""", 'value 42\n')
+with tempfile.TemporaryDirectory() as tmp:
+    work = Path(tmp)
+    for source in (depth + 'out depth(10000000)',
+                   'left(): Int -> right()\nright(): Int -> left()\nout left()'):
+        exe = compile_one(work, source)
+        for limit in (None, small_stack):
+            p = subprocess.run([exe], capture_output=True, timeout=15, preexec_fn=limit)
+            assert p.returncode == 1 and not p.stdout, p
+            assert p.stderr.startswith(b'R304  main.ork:') and b'stack' in p.stderr, p
+    exe = compile_one(work, depth + """2 times {
+    try { out depth(10000000) } catch e { out e }
+}
+out depth(10)""")
+    p = subprocess.run([exe], capture_output=True, timeout=15, preexec_fn=small_stack)
+    assert (p.returncode, p.stdout, p.stderr) == (0, b'R304\nR304\n0\n', b''), p
+
+
 parity('nested', '''proses(n: Int): Int -> {
     when n == 0 { raise "terlalu kecil" }
     give proses(n - 1)

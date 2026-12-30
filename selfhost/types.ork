@@ -75,9 +75,9 @@ optionCall(c,name,hint) -> {
     give t-400
 }
 typedCall(c,fn,n,receiver) -> {
-    retainIteration(c)
     info := findSymbol(load(c+280),load(fn))
     params := load(info+16)
+    when load(params+2048)!=1 { retainCall(c) }
     count := load(info+24)
     bound := 0
     args := eat(c,"(")

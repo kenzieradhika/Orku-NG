@@ -36,6 +36,17 @@ class Reply(socketserver.StreamRequestHandler):
 
 def main():
     results = []
+    results.append(exercise('function-calls', """inc(x: Int): Int -> x + 1
+n := 0
+10000000 times { n = inc(n) }
+out n
+""", b'10000000\n'))
+    results.append(exercise('nested-calls', """inc(x: Int): Int -> x + 1
+twice(x: Int): Int -> inc(inc(x))
+n := 0
+1000000 times { n = twice(n) }
+out n
+""", b'2000000\n'))
     results.append(exercise('scalar', '''n := 0
 before := n
 2000000 times { n = n + 1 }
