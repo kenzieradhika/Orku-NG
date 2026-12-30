@@ -44,6 +44,28 @@ add('cyclic', 'type A { item [A] }', '', 2, 'E202')
 add('type-error-unused', 'x(a: Int): Int -> false', '', 2, 'E200')
 # These cases exercise lowering and widths in the self-hosted compiler.
 frontend_cases = cases.copy()
+# Failed conversions return a null result until consumed or handled by else.
+for name, src in [
+    ('read', 'out [7][int("bad")]'),
+    ('write', 'xs := [7]\nxs[int("bad")] = 9'),
+    ('overflow', 'out [7][int("9223372036854775808")]'),
+    ('base', 'use list\nout list.slice([7], 0, 2)[0]'),
+    ('field', 'use list\ntype Row { xs [Int] }\nr := Row { xs: list.slice([7], 0, 2) }\nout r.xs[0]'),
+    ('item', 'xs := [int("bad")]\nout len(xs)'),
+    ('left', 'out int("bad") + 1'),
+    ('right', 'out 1 + int("bad")'),
+    ('negate', 'out -int("bad")'),
+    ('length', 'use list\nout len(list.slice([7], 0, 2))'),
+    ('times', 'int("bad") times { out 1 }'),
+    ('option', 'out some(int("bad"))'),
+    ('stop', 'stop int("bad")'),
+]:
+    add('missing-' + name, src, '', 1, 'R306')
+add('index-min', 'out [7][int("-9223372036854775808")]', '', 1, 'R303')
+add('index-max-write', 'xs := [7]\nxs[9223372036854775807] = 9', '', 1, 'R303')
+add('index-valid', 'xs := [7, 8]\nxs[int("1")] = 9\nout xs[1]', '9\n')
+add('index-recover', 'i := int("bad") else { out "fallback"\nstop 0 }\nout [7][i]', 'fallback\n')
+
 add('boolean-method', 'always(a: Bool): Bool -> true\nout not false.always()', 'false\n')
 add('line-boundary', 'out 2\n-1 |> out', '2\n-1\n')
 add('method-precedence', 'dua(n: Int): Int -> n * 2\nout 1 + 2.dua()', '5\n')

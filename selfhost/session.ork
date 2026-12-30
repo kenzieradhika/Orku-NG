@@ -89,7 +89,11 @@ displayValue(v,nested) -> {
     give cat("[",cat(body,"]"))
 }
 displayResult(v) -> { when v { lineText(displayValue(v,0)) } }
-recordName(v,name) -> { store(v+16,name) give v }
+recordName(v,name) -> {
+    checkArg(v,0)
+    store(v+16,name)
+    give v
+}
 // Only REPL commands opt in. Each slab stores next, capacity and used.
 // The cursor points at the link to the active slab. Reset only after
 // sessionSave copied live values and the complete input was consumed.
